@@ -3,7 +3,7 @@
 -- =========================================
 -- Core functions for affiliate marketing system
 
--- Function to generate affiliate code
+-- Function to generate affiliate code (safe creation)
 CREATE OR REPLACE FUNCTION public.generate_affiliate_code()
 RETURNS TEXT AS $$
 DECLARE

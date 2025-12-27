@@ -54,7 +54,7 @@ END $$;
 -- AFFILIATE SYSTEM QUERIES FOR MONITORING
 -- =========================================
 
--- Query to get all active affiliates
+-- Query to get all active affiliates (safe creation)
 CREATE OR REPLACE VIEW public.affiliate_dashboard AS
 SELECT
   al.affiliate_code,
@@ -75,7 +75,7 @@ JOIN public.users u ON al.user_id = u.id
 WHERE al.is_active = true
 ORDER BY al.total_earnings DESC;
 
--- Query to get pending commissions
+-- Query to get pending commissions (safe creation)
 CREATE OR REPLACE VIEW public.pending_commissions AS
 SELECT
   ac.id,
@@ -92,7 +92,7 @@ JOIN public.users u ON al.user_id = u.id
 WHERE ac.status = 'pending'
 ORDER BY ac.created_at DESC;
 
--- Query to get commission summary by month
+-- Query to get commission summary by month (safe creation)
 CREATE OR REPLACE VIEW public.monthly_commission_summary AS
 SELECT
   DATE_TRUNC('month', ac.created_at) as month,

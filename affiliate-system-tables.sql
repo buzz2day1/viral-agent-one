@@ -62,13 +62,22 @@ CREATE INDEX IF NOT EXISTS idx_jvzoo_purchases_affiliate ON public.jvzoo_purchas
 -- TRIGGERS FOR AFFILIATE SYSTEM
 -- =========================================
 
-CREATE TRIGGER update_affiliate_links_updated_at
-  BEFORE UPDATE ON public.affiliate_links
-  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+-- Safe trigger creation (won't fail if triggers already exist)
+DO $$
+BEGIN
+  -- Create triggers only if they don't exist
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_affiliate_links_updated_at') THEN
+    CREATE TRIGGER update_affiliate_links_updated_at
+      BEFORE UPDATE ON public.affiliate_links
+      FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+  END IF;
 
-CREATE TRIGGER update_affiliate_commissions_updated_at
-  BEFORE UPDATE ON public.affiliate_commissions
-  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_affiliate_commissions_updated_at') THEN
+    CREATE TRIGGER update_affiliate_commissions_updated_at
+      BEFORE UPDATE ON public.affiliate_commissions
+      FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+  END IF;
+END $$;
 
 -- =========================================
 -- ENABLE RLS FOR AFFILIATE TABLES
