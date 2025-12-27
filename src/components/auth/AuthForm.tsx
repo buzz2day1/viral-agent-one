@@ -183,13 +183,14 @@ const AuthForm = ({ type }: AuthFormProps) => {
                 </label>
                 <div className="relative group">
                   <User size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                  <input
-                    type="text"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="Enter your name"
-                    className="w-full glass py-3.5 pl-12 pr-4 rounded-xl border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 bg-transparent text-foreground placeholder:text-muted-foreground transition-all duration-300"
-                  />
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="Enter your name"
+                  aria-label="Full name"
+                  className="w-full glass py-3.5 pl-12 pr-4 rounded-xl border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 bg-transparent text-foreground placeholder:text-muted-foreground transition-all duration-300"
+                />
                 </div>
               </motion.div>
             )}
@@ -206,6 +207,8 @@ const AuthForm = ({ type }: AuthFormProps) => {
                   value={formData.email}
                   onChange={handleEmailChange}
                   placeholder="Enter your email"
+                  aria-label="Email address"
+                  aria-describedby={emailValidation ? "email-validation-message" : undefined}
                   className={`w-full glass py-3.5 pl-12 pr-12 rounded-xl border focus:ring-2 focus:ring-primary/20 bg-transparent text-foreground placeholder:text-muted-foreground transition-all duration-300 ${
                     emailValidation
                       ? emailValidation.valid
@@ -231,9 +234,12 @@ const AuthForm = ({ type }: AuthFormProps) => {
               {/* Validation Message */}
               {emailValidation && !emailValidation.valid && (
                 <motion.p
+                  id="email-validation-message"
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   className="text-red-500 text-xs mt-1 flex items-center gap-1"
+                  role="alert"
+                  aria-live="polite"
                 >
                   <AlertCircle size={12} />
                   {emailValidation.message}
@@ -242,9 +248,12 @@ const AuthForm = ({ type }: AuthFormProps) => {
 
               {emailValidation && emailValidation.valid && (
                 <motion.p
+                  id="email-validation-message"
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   className="text-green-500 text-xs mt-1 flex items-center gap-1"
+                  role="status"
+                  aria-live="polite"
                 >
                   <CheckCircle size={12} />
                   {emailValidation.message}
@@ -264,11 +273,13 @@ const AuthForm = ({ type }: AuthFormProps) => {
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   placeholder="Enter your password"
+                  aria-label="Password"
                   className="w-full glass py-3.5 pl-12 pr-12 rounded-xl border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 bg-transparent text-foreground placeholder:text-muted-foreground transition-all duration-300"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
                   className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-primary transition-colors"
                 >
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -286,8 +297,9 @@ const AuthForm = ({ type }: AuthFormProps) => {
             )}
 
             {/* Submit Button */}
-            <motion.button 
-              type="submit" 
+            <motion.button
+              type="submit"
+              aria-label={isLogin ? 'Sign in to your account' : 'Create new account'}
               className="w-full btn-neon flex items-center justify-center gap-2 group py-4"
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}

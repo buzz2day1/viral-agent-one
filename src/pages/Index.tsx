@@ -5,6 +5,7 @@ import BentoGrid from '@/components/landing/BentoGrid';
 import PricingTable from '@/components/landing/PricingTable';
 import FounderSection from '@/components/landing/FounderSection';
 import SEO from '@/components/SEO';
+import PerformanceOptimizer from '@/components/PerformanceOptimizer';
 
 const Index = () => {
   return (
@@ -47,16 +48,31 @@ const Index = () => {
           }
         }}
       />
-      <div className="min-h-screen bg-background overflow-x-hidden">
-        <Navbar />
-        <main>
-          <Hero />
-          <BentoGrid />
-          <PricingTable />
-          <FounderSection />
-        </main>
-        <Footer />
-      </div>
+      <PerformanceOptimizer
+        preloadImages={['/favicon.png']}
+        preloadFonts={[
+          'https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&display=swap'
+        ]}
+        dnsPrefetch={[
+          '//fonts.googleapis.com',
+          '//fonts.gstatic.com'
+        ]}
+        preconnect={[
+          'https://fonts.googleapis.com',
+          'https://fonts.gstatic.com'
+        ]}
+      >
+        <div className="min-h-screen bg-background overflow-x-hidden">
+          <Navbar />
+          <main>
+            <Hero />
+            <BentoGrid />
+            <PricingTable />
+            <FounderSection />
+          </main>
+          <Footer />
+        </div>
+      </PerformanceOptimizer>
     </>
   );
 };
