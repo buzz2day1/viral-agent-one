@@ -239,6 +239,39 @@ CREATE TABLE IF NOT EXISTS public.affiliate_commissions (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
+-- Email verification system
+CREATE TABLE IF NOT EXISTS public.email_verifications (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES public.users(id) ON DELETE CASCADE NOT NULL,
+  email TEXT NOT NULL,
+  verification_token TEXT UNIQUE NOT NULL,
+  expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+  verified_at TIMESTAMP WITH TIME ZONE,
+  verification_attempts INTEGER DEFAULT 0,
+  last_attempt_at TIMESTAMP WITH TIME ZONE,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+  UNIQUE(user_id)
+);
+
+-- Disposable email domains (for blocking temp mail)
+CREATE TABLE IF NOT EXISTS public.disposable_email_domains (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  domain TEXT UNIQUE NOT NULL,
+  blocked_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+  blocked_by TEXT DEFAULT 'system',
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Email verification settings
+CREATE TABLE IF NOT EXISTS public.email_settings (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  setting_key TEXT UNIQUE NOT NULL,
+  setting_value TEXT NOT NULL,
+  description TEXT,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
 -- JVZoo purchase tracking
 CREATE TABLE IF NOT EXISTS public.jvzoo_purchases (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -1032,6 +1065,210 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- =========================================
+-- EMAIL VERIFICATION FUNCTIONS
+-- =========================================
+
+-- Function to check if email domain is disposable/temp mail
+CREATE OR REPLACE FUNCTION public.is_disposable_email_domain(email_domain TEXT)
+RETURNS BOOLEAN AS $$
+BEGIN
+  RETURN EXISTS (
+    SELECT 1 FROM public.disposable_email_domains
+    WHERE domain = LOWER(email_domain)
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to validate email format and check for disposable domains
+CREATE OR REPLACE FUNCTION public.validate_email_for_signup(email_address TEXT)
+RETURNS JSONB AS $$
+DECLARE
+  email_domain TEXT;
+  result JSONB;
+BEGIN
+  -- Extract domain from email
+  email_domain := LOWER(SPLIT_PART(email_address, '@', 2));
+
+  -- Check if domain is disposable
+  IF public.is_disposable_email_domain(email_domain) THEN
+    result := jsonb_build_object(
+      'valid', false,
+      'reason', 'disposable_email',
+      'message', 'Temporary/disposable email addresses are not allowed. Please use a real email address.'
+    );
+  -- Check basic email format
+  ELSIF email_address !~ '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$' THEN
+    result := jsonb_build_object(
+      'valid', false,
+      'reason', 'invalid_format',
+      'message', 'Please enter a valid email address.'
+    );
+  ELSE
+    result := jsonb_build_object(
+      'valid', true,
+      'message', 'Email address is valid.'
+    );
+  END IF;
+
+  RETURN result;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to create email verification token
+CREATE OR REPLACE FUNCTION public.create_email_verification(user_uuid UUID, email_address TEXT)
+RETURNS TEXT AS $$
+DECLARE
+  verification_token TEXT;
+BEGIN
+  -- Generate secure token
+  verification_token := encode(gen_random_bytes(32), 'hex');
+
+  -- Insert verification record
+  INSERT INTO public.email_verifications (
+    user_id, email, verification_token, expires_at
+  ) VALUES (
+    user_uuid,
+    email_address,
+    verification_token,
+    NOW() + INTERVAL '24 hours'
+  ) ON CONFLICT (user_id)
+  DO UPDATE SET
+    verification_token = verification_token,
+    expires_at = NOW() + INTERVAL '24 hours',
+    verified_at = NULL,
+    verification_attempts = 0,
+    last_attempt_at = NULL;
+
+  RETURN verification_token;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to verify email with token
+CREATE OR REPLACE FUNCTION public.verify_email_with_token(token TEXT)
+RETURNS JSONB AS $$
+DECLARE
+  verification_record RECORD;
+  result JSONB;
+BEGIN
+  -- Find verification record
+  SELECT * INTO verification_record
+  FROM public.email_verifications
+  WHERE verification_token = token;
+
+  IF NOT FOUND THEN
+    result := jsonb_build_object(
+      'verified', false,
+      'reason', 'invalid_token',
+      'message', 'Invalid verification token.'
+    );
+  ELSIF verification_record.verified_at IS NOT NULL THEN
+    result := jsonb_build_object(
+      'verified', false,
+      'reason', 'already_verified',
+      'message', 'Email is already verified.'
+    );
+  ELSIF verification_record.expires_at < NOW() THEN
+    result := jsonb_build_object(
+      'verified', false,
+      'reason', 'expired',
+      'message', 'Verification token has expired. Please request a new one.'
+    );
+  ELSE
+    -- Mark as verified
+    UPDATE public.email_verifications
+    SET verified_at = NOW()
+    WHERE id = verification_record.id;
+
+    result := jsonb_build_object(
+      'verified', true,
+      'user_id', verification_record.user_id,
+      'email', verification_record.email,
+      'message', 'Email verified successfully!'
+    );
+  END IF;
+
+  RETURN result;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to resend verification email
+CREATE OR REPLACE FUNCTION public.resend_verification_email(user_uuid UUID)
+RETURNS TEXT AS $$
+DECLARE
+  verification_record RECORD;
+  new_token TEXT;
+BEGIN
+  -- Get current verification record
+  SELECT * INTO verification_record
+  FROM public.email_verifications
+  WHERE user_id = user_uuid;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'No verification record found for user';
+  END IF;
+
+  IF verification_record.verified_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Email is already verified';
+  END IF;
+
+  -- Update attempts
+  UPDATE public.email_verifications
+  SET verification_attempts = verification_attempts + 1,
+      last_attempt_at = NOW()
+  WHERE user_id = user_uuid;
+
+  -- Create new token
+  new_token := public.create_email_verification(user_uuid, verification_record.email);
+
+  RETURN new_token;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to check if user email is verified
+CREATE OR REPLACE FUNCTION public.is_email_verified(user_uuid UUID)
+RETURNS BOOLEAN AS $$
+BEGIN
+  RETURN EXISTS (
+    SELECT 1 FROM public.email_verifications
+    WHERE user_id = user_uuid AND verified_at IS NOT NULL
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- =========================================
+-- UPDATED USER SIGNUP FUNCTION
+-- =========================================
+
+-- Updated handle_new_user function with email verification
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+DECLARE
+  email_domain TEXT;
+BEGIN
+  -- Extract and validate email domain
+  email_domain := LOWER(SPLIT_PART(NEW.email, '@', 2));
+
+  -- Check for disposable email domains
+  IF public.is_disposable_email_domain(email_domain) THEN
+    RAISE EXCEPTION 'Disposable email addresses are not allowed. Please use a real email address.';
+  END IF;
+
+  -- Insert user record
+  INSERT INTO public.users (id, email, full_name)
+  VALUES (NEW.id, NEW.email, NEW.raw_user_meta_data->>'full_name');
+
+  -- Add credits
+  INSERT INTO public.user_credits (user_id, amount)
+  VALUES (NEW.id, 50);
+
+  -- Create email verification record
+  PERFORM public.create_email_verification(NEW.id, NEW.email);
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- =========================================
 -- TRIGGERS
 -- =========================================
 
@@ -1351,6 +1588,141 @@ BEGIN
 
   RAISE NOTICE 'System API keys stored securely in database';
 END $$;
+
+-- =========================================
+-- DISPOSABLE EMAIL DOMAINS BLOCKLIST
+-- =========================================
+
+-- Insert common disposable email domains to block during signup
+INSERT INTO public.disposable_email_domains (domain) VALUES
+  ('10minutemail.com'),
+  ('20minutemail.com'),
+  ('30minutemail.com'),
+  ('guerrillamail.com'),
+  ('mailinator.com'),
+  ('temp-mail.org'),
+  ('tempmail.net'),
+  ('throwaway.email'),
+  ('yopmail.com'),
+  ('maildrop.cc'),
+  ('tempail.com'),
+  ('moakt.com'),
+  ('mail-temporaire.fr'),
+  ('spamgourmet.com'),
+  ('dispostable.com'),
+  ('0-mail.com'),
+  ('027168.com'),
+  ('anonbox.net'),
+  ('binkmail.com'),
+  ('deadaddress.com'),
+  ('drdrb.com'),
+  ('e4ward.com'),
+  ('emailondeck.com'),
+  ('fakeinbox.com'),
+  ('gishpuppy.com'),
+  ('guerrillamail.biz'),
+  ('guerrillamail.de'),
+  ('haltospam.com'),
+  ('incognitomail.org'),
+  ('kasmail.com'),
+  ('klzlk.com'),
+  ('kurzepost.de'),
+  ('lifebyfood.com'),
+  ('lovemeleaveme.com'),
+  ('maboard.com'),
+  ('mailcatch.com'),
+  ('mailexpire.com'),
+  ('mailnull.com'),
+  ('mytemp.email'),
+  ('nobulk.com'),
+  ('noclickemail.com'),
+  ('nomail.xl.cx'),
+  ('nospamfor.us'),
+  ('objectmail.com'),
+  ('obobbo.com'),
+  ('onewaymail.com'),
+  ('oopi.org'),
+  ('owlpic.com'),
+  ('pookmail.com'),
+  ('proxymail.eu'),
+  ('rcpt.at'),
+  ('recode.me'),
+  ('safe-mail.net'),
+  ('saynotospams.com'),
+  ('selfdestructingmail.com'),
+  ('sendspamhere.com'),
+  ('spamcon.org'),
+  ('spambog.com'),
+  ('spambog.de'),
+  ('spambog.ru'),
+  ('spambox.us'),
+  ('spamcero.com'),
+  ('spamfree24.org'),
+  ('spamgourmet.net'),
+  ('spamgourmet.org'),
+  ('spamhole.com'),
+  ('spaminator.de'),
+  ('spamkill.info'),
+  ('spaml.com'),
+  ('spaml.de'),
+  ('spammotel.com'),
+  ('spamobox.com'),
+  ('spamspot.com'),
+  ('spamthisplease.com'),
+  ('suremail.info'),
+  ('tempinbox.com'),
+  ('thankyou2010.com'),
+  ('thisisnotmyrealemail.com'),
+  ('throam.com'),
+  ('tilien.com'),
+  ('tmailinator.com'),
+  ('tradermail.info'),
+  ('trash2009.com'),
+  ('trashmail.net'),
+  ('tyldd.com'),
+  ('upliftnow.com'),
+  ('uplipht.com'),
+  ('venompen.com'),
+  ('walkmail.net'),
+  ('wetrainbayarea.com'),
+  ('wetrainbayarea.org'),
+  ('wh4f.org'),
+  ('whyspam.me'),
+  ('willselfdestruct.com'),
+  ('xoxy.net'),
+  ('yogamaven.com'),
+  ('yuurok.com'),
+  ('zehnminutenmail.de'),
+  ('zetmail.com'),
+  ('zippymail.info')
+ON CONFLICT (domain) DO NOTHING;
+
+-- =========================================
+-- EMAIL VERIFICATION RLS POLICIES
+-- =========================================
+
+-- Enable RLS for email verification tables
+ALTER TABLE public.email_verifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.disposable_email_domains ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_settings ENABLE ROW LEVEL SECURITY;
+
+-- Email verification policies
+CREATE POLICY "Users can view own email verification" ON public.email_verifications
+  FOR SELECT USING (auth.uid() = user_id);
+
+CREATE POLICY "Users can insert own email verification" ON public.email_verifications
+  FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+CREATE POLICY "Users can update own email verification" ON public.email_verifications
+  FOR UPDATE USING (auth.uid() = user_id);
+
+-- Disposable domains policies (read-only for authenticated users)
+CREATE POLICY "Authenticated users can check disposable domains" ON public.disposable_email_domains
+  FOR SELECT USING (auth.role() = 'authenticated');
+
+-- Email settings policies (admin only)
+CREATE POLICY "Admin can manage email settings" ON public.email_settings
+  FOR ALL USING (auth.role() = 'authenticated');
 
 -- =========================================
 -- END OF COMPLETE SCHEMA

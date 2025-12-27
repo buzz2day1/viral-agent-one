@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, User, ArrowRight, Eye, EyeOff, Github } from 'lucide-react';
+import { Mail, Lock, User, ArrowRight, Eye, EyeOff, Github, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 
@@ -12,6 +12,12 @@ interface AuthFormProps {
 const AuthForm = ({ type }: AuthFormProps) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [emailValidating, setEmailValidating] = useState(false);
+  const [emailValidation, setEmailValidation] = useState<{
+    valid: boolean;
+    reason?: string;
+    message: string;
+  } | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -20,6 +26,45 @@ const AuthForm = ({ type }: AuthFormProps) => {
 
   const isLogin = type === 'login';
   const navigate = useNavigate();
+
+  // Email validation function
+  const validateEmail = async (email: string) => {
+    if (!email) return;
+
+    setEmailValidating(true);
+    try {
+      const { data, error } = await supabase.rpc('validate_email_for_signup', {
+        email_address: email
+      });
+
+      if (error) throw error;
+      setEmailValidation(data);
+    } catch (error) {
+      console.error('Email validation error:', error);
+      setEmailValidation({
+        valid: false,
+        reason: 'validation_error',
+        message: 'Unable to validate email. Please try again.'
+      });
+    } finally {
+      setEmailValidating(false);
+    }
+  };
+
+  // Handle email change with validation
+  const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const email = e.target.value;
+    setFormData({ ...formData, email });
+
+    // Clear previous validation
+    setEmailValidation(null);
+
+    // Validate email after user stops typing
+    if (email && !isLogin) {
+      const timeoutId = setTimeout(() => validateEmail(email), 500);
+      return () => clearTimeout(timeoutId);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,8 +77,27 @@ const AuthForm = ({ type }: AuthFormProps) => {
           password: formData.password
         });
         if (error) throw error;
+
+        // Check if email is verified for login
+        const { data: verification } = await supabase
+          .from('email_verifications')
+          .select('verified_at')
+          .eq('email', formData.email)
+          .single();
+
+        if (!verification?.verified_at) {
+          toast.error('Please verify your email before signing in.');
+          return;
+        }
+
         navigate('/dashboard');
       } else {
+        // Validate email before signup
+        if (!emailValidation?.valid) {
+          toast.error('Please enter a valid email address.');
+          return;
+        }
+
         const { error } = await supabase.auth.signUp({
           email: formData.email,
           password: formData.password,
@@ -44,10 +108,11 @@ const AuthForm = ({ type }: AuthFormProps) => {
           }
         });
         if (error) throw error;
-        alert('Check your email for verification link!');
+
+        toast.success('Account created! Check your email for verification link.');
       }
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'An error occurred');
+      toast.error(error instanceof Error ? error.message : 'An error occurred');
     } finally {
       setLoading(false);
     }
@@ -139,11 +204,52 @@ const AuthForm = ({ type }: AuthFormProps) => {
                 <input
                   type="email"
                   value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  onChange={handleEmailChange}
                   placeholder="Enter your email"
-                  className="w-full glass py-3.5 pl-12 pr-4 rounded-xl border border-border focus:border-primary focus:ring-2 focus:ring-primary/20 bg-transparent text-foreground placeholder:text-muted-foreground transition-all duration-300"
+                  className={`w-full glass py-3.5 pl-12 pr-12 rounded-xl border focus:ring-2 focus:ring-primary/20 bg-transparent text-foreground placeholder:text-muted-foreground transition-all duration-300 ${
+                    emailValidation
+                      ? emailValidation.valid
+                        ? 'border-green-500 focus:border-green-500'
+                        : 'border-red-500 focus:border-red-500'
+                      : 'border-border focus:border-primary'
+                  }`}
                 />
+                {/* Validation Icon */}
+                <div className="absolute right-4 top-1/2 -translate-y-1/2">
+                  {emailValidating ? (
+                    <Loader2 size={18} className="animate-spin text-primary" />
+                  ) : emailValidation ? (
+                    emailValidation.valid ? (
+                      <CheckCircle size={18} className="text-green-500" />
+                    ) : (
+                      <AlertCircle size={18} className="text-red-500" />
+                    )
+                  ) : null}
+                </div>
               </div>
+
+              {/* Validation Message */}
+              {emailValidation && !emailValidation.valid && (
+                <motion.p
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  className="text-red-500 text-xs mt-1 flex items-center gap-1"
+                >
+                  <AlertCircle size={12} />
+                  {emailValidation.message}
+                </motion.p>
+              )}
+
+              {emailValidation && emailValidation.valid && (
+                <motion.p
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  className="text-green-500 text-xs mt-1 flex items-center gap-1"
+                >
+                  <CheckCircle size={12} />
+                  {emailValidation.message}
+                </motion.p>
+              )}
             </div>
 
             {/* Password Field */}
