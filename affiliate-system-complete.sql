@@ -84,34 +84,49 @@ BEGIN
 END $$;
 
 -- =========================================
--- RLS POLICIES
+-- RLS POLICIES (SAFE CREATION)
 -- =========================================
 
+-- Enable RLS on tables (safe to run multiple times)
 ALTER TABLE public.affiliate_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.affiliate_commissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jvzoo_purchases ENABLE ROW LEVEL SECURITY;
 
--- Affiliate links policies
-CREATE POLICY "Users can view own affiliate links" ON public.affiliate_links
-  FOR SELECT USING (auth.uid() = user_id);
+-- Create policies only if they don't exist
+DO $$
+BEGIN
+  -- Affiliate links policies
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'affiliate_links' AND policyname = 'Users can view own affiliate links') THEN
+    CREATE POLICY "Users can view own affiliate links" ON public.affiliate_links
+      FOR SELECT USING (auth.uid() = user_id);
+  END IF;
 
-CREATE POLICY "Users can insert own affiliate links" ON public.affiliate_links
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'affiliate_links' AND policyname = 'Users can insert own affiliate links') THEN
+    CREATE POLICY "Users can insert own affiliate links" ON public.affiliate_links
+      FOR INSERT WITH CHECK (auth.uid() = user_id);
+  END IF;
 
-CREATE POLICY "Users can update own affiliate links" ON public.affiliate_links
-  FOR UPDATE USING (auth.uid() = user_id);
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'affiliate_links' AND policyname = 'Users can update own affiliate links') THEN
+    CREATE POLICY "Users can update own affiliate links" ON public.affiliate_links
+      FOR UPDATE USING (auth.uid() = user_id);
+  END IF;
 
--- Affiliate commissions policies
-CREATE POLICY "Users can view own affiliate commissions" ON public.affiliate_commissions
-  FOR SELECT USING (
-    auth.uid() IN (
-      SELECT user_id FROM public.affiliate_links WHERE id = affiliate_id
-    )
-  );
+  -- Affiliate commissions policies
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'affiliate_commissions' AND policyname = 'Users can view own affiliate commissions') THEN
+    CREATE POLICY "Users can view own affiliate commissions" ON public.affiliate_commissions
+      FOR SELECT USING (
+        auth.uid() IN (
+          SELECT user_id FROM public.affiliate_links WHERE id = affiliate_id
+        )
+      );
+  END IF;
 
--- JVZoo purchases policies (admin only for security)
-CREATE POLICY "Admin can view JVZoo purchases" ON public.jvzoo_purchases
-  FOR SELECT USING (auth.role() = 'authenticated');
+  -- JVZoo purchases policies
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'jvzoo_purchases' AND policyname = 'Admin can view JVZoo purchases') THEN
+    CREATE POLICY "Admin can view JVZoo purchases" ON public.jvzoo_purchases
+      FOR SELECT USING (auth.role() = 'authenticated');
+  END IF;
+END $$;
 
 -- =========================================
 -- FUNCTIONS
