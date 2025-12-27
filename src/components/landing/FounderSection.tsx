@@ -62,11 +62,17 @@ const FounderSection = () => {
                   transition={{ duration: 0.6, delay: 0.4 }}
                   className="text-muted-foreground text-lg leading-relaxed mb-8 max-w-3xl"
                 >
-                  I am Ashad Ali. I am 21 years old, currently in 10th grade, and I have failed more times than I can count. I've launched 28+ businesses, managed 15 Instagram and 22 TikTok pages, and tested dozens of products on JVZoo and Clickbank. For years, I saw nothing but "Inactive" stores and "Zero" sales.
+                  I'm Ashad Ali — a 21-year-old founder from Jaipur.
                   <br /><br />
-                  Beyond the business, I've been through the darkest nights. Two years ago, I watched the love of my life get married right below my house while I stood broken and alone. But I remembered her last words: "You are a good person, don't destroy yourself after I'm gone."
+                  I've launched 30+ products, managed 40+ social pages, and failed more times than I can count.
                   <br /><br />
-                  Viral Agent One is my comeback. It is the result of every failure, every tear, and every sleepless night. I didn't build this with a team of 1000 employees; I built it with AI and a burning desire to prove that an underdog from Jaipur can change the world.
+                  Viral Agent One is not a startup experiment — it's the result of years of losses, learning, and obsession with one goal: replace entire marketing teams with one AI employee.
+                  <br /><br />
+                  Built without a big team.
+                  <br />
+                  Built without VC money.
+                  <br />
+                  Built to give underdogs unfair leverage.
                 </motion.p>
 
                 {/* Failure Map */}
