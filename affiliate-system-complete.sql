@@ -378,7 +378,10 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 -- They may show security warnings in Supabase but are safe when used with proper authentication
 
 -- Query to get all active affiliates (admin monitoring view)
-CREATE OR REPLACE VIEW public.affiliate_dashboard AS
+-- SECURITY DEFINER allows admin access to aggregate affiliate data
+CREATE OR REPLACE VIEW public.affiliate_dashboard
+SECURITY DEFINER
+AS
 SELECT
   al.affiliate_code,
   u.email as user_email,
@@ -399,7 +402,10 @@ WHERE al.is_active = true
 ORDER BY al.total_earnings DESC;
 
 -- Query to get pending commissions (admin view for payment processing)
-CREATE OR REPLACE VIEW public.pending_commissions AS
+-- SECURITY DEFINER allows admin access to commission payment data
+CREATE OR REPLACE VIEW public.pending_commissions
+SECURITY DEFINER
+AS
 SELECT
   ac.id,
   al.affiliate_code,
@@ -417,7 +423,10 @@ ORDER BY ac.created_at DESC;
 
 -- Query to get commission summary by month (analytics view)
 -- Note: This view aggregates data across all affiliates for business analytics
-CREATE OR REPLACE VIEW public.monthly_commission_summary AS
+-- SECURITY DEFINER allows admin access to aggregate analytics data
+CREATE OR REPLACE VIEW public.monthly_commission_summary
+SECURITY DEFINER
+AS
 SELECT
   DATE_TRUNC('month', ac.created_at) as month,
   COUNT(*) as total_commissions,
