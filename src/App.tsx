@@ -4,7 +4,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import CustomCursor from "@/components/CustomCursor";
+import ScrollToTop from "@/components/ScrollToTop";
 import { useAuth } from "@/hooks/useAuth";
+import { useReferral } from "@/hooks/useReferral";
 import Index from "./pages/Index";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
@@ -29,6 +31,8 @@ const queryClient = new QueryClient();
 
 const AppContent = () => {
   const { user, loading, error } = useAuth();
+  // Initialize referral tracking on every route
+  useReferral();
 
   if (loading) {
     return (
@@ -70,6 +74,7 @@ const AppContent = () => {
         <Route path="/signup" element={user ? <Navigate to="/dashboard" /> : <Signup />} />
         <Route path="/jv" element={<JVPage />} />
         <Route path="/affiliate" element={<AffiliatePage />} />
+        <Route path="/ref/:code" element={<Navigate to="/" replace />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/terms" element={<TermsOfService />} />
         <Route path="/disclaimer" element={<IncomeDisclaimer />} />
@@ -96,6 +101,7 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
+        <ScrollToTop />
         <AppContent />
       </BrowserRouter>
     </TooltipProvider>

@@ -21,8 +21,59 @@ export function useAuth() {
 
       // Listen for auth changes
       const { data: { subscription } } = supabase.auth.onAuthStateChange(
-        (_event, session) => {
-          setUser(session?.user ?? null)
+        async (event, session) => {
+          const currentUser = session?.user ?? null
+
+          // Process referral for new signups
+          if (event === 'SIGNED_IN' && currentUser && session) {
+            const referralCode = localStorage.getItem('referralCode')
+            if (referralCode) {
+              try {
+                // Get affiliate link data
+                const { data: affiliateData, error: affiliateError } = await supabase
+                  .from('affiliate_links')
+                  .select('id, user_id')
+                  .eq('affiliate_code', referralCode)
+                  .eq('is_active', true)
+                  .single();
+
+                if (affiliateError || !affiliateData) {
+                  console.warn('Invalid referral code during processing:', referralCode);
+                  localStorage.removeItem('referralCode');
+                } else {
+                  // Check if user is already referred
+                  const { data: existingReferral } = await supabase
+                    .from('affiliate_commissions')
+                    .select('id')
+                    .eq('referred_user_id', currentUser.id)
+                    .single();
+
+                  if (!existingReferral) {
+                    // Create referral record
+                    const { error: referralError } = await supabase
+                      .from('affiliate_commissions')
+                      .insert({
+                        affiliate_id: affiliateData.id,
+                        referred_user_id: currentUser.id,
+                        amount: 0, // Will be updated when they make purchases
+                        description: 'Referral signup'
+                      });
+
+                    if (!referralError) {
+                      console.log('Referral processed successfully');
+                      localStorage.removeItem('referralCode');
+                    }
+                  } else {
+                    localStorage.removeItem('referralCode');
+                  }
+                }
+              } catch (error) {
+                console.error('Error processing referral:', error);
+              }
+            }
+          }
+
+          setUser(currentUser)
           setLoading(false)
         }
       )

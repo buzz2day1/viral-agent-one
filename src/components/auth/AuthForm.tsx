@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, ArrowRight, Eye, EyeOff, Github, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
+import { useReferral } from '@/hooks/useReferral';
 
 interface AuthFormProps {
   type: 'login' | 'signup';
@@ -26,6 +27,7 @@ const AuthForm = ({ type }: AuthFormProps) => {
 
   const isLogin = type === 'login';
   const navigate = useNavigate();
+  const { processReferral } = useReferral();
 
   // Email validation function
   const validateEmail = async (email: string) => {
@@ -319,7 +321,17 @@ const AuthForm = ({ type }: AuthFormProps) => {
           {/* Social Login */}
           <div className="grid grid-cols-2 gap-4">
             <motion.button
-              onClick={() => toast.info('Social Login setup in progress. Please use Email/Password.')}
+              onClick={async () => {
+                try {
+                  const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'google',
+                    options: { redirectTo: window.location.origin + '/dashboard' }
+                  });
+                  if (error) throw error;
+                } catch (error) {
+                  toast.error('Failed to sign in with Google');
+                }
+              }}
               whileHover={{ scale: 1.02, y: -2 }}
               whileTap={{ scale: 0.98 }}
               className="glass py-3.5 px-4 rounded-xl border border-border hover:border-primary/50 hover:neon-glow transition-all duration-300 flex items-center justify-center gap-2 text-foreground"
@@ -333,7 +345,17 @@ const AuthForm = ({ type }: AuthFormProps) => {
               <span className="text-sm font-medium">Google</span>
             </motion.button>
             <motion.button
-              onClick={() => toast.info('Social Login setup in progress. Please use Email/Password.')}
+              onClick={async () => {
+                try {
+                  const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'github',
+                    options: { redirectTo: window.location.origin + '/dashboard' }
+                  });
+                  if (error) throw error;
+                } catch (error) {
+                  toast.error('Failed to sign in with GitHub');
+                }
+              }}
               whileHover={{ scale: 1.02, y: -2 }}
               whileTap={{ scale: 0.98 }}
               className="glass py-3.5 px-4 rounded-xl border border-border hover:border-primary/50 hover:neon-glow transition-all duration-300 flex items-center justify-center gap-2 text-foreground"
