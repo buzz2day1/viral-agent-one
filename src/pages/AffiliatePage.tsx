@@ -1,6 +1,9 @@
 import { motion } from 'framer-motion';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, Copy, CheckCircle, DollarSign, Users, TrendingUp, Gift } from 'lucide-react';
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
+import { supabase } from '@/lib/supabase';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -11,20 +14,86 @@ const plans = [
   { name: 'White Label', price: 197, commission: 59.10 },
 ];
 
+interface AffiliateData {
+  affiliateCode: string;
+  totalEarnings: number;
+  totalReferrals: number;
+  conversionRate: number;
+}
+
 const AffiliatePage = () => {
+  const { user } = useAuth();
   const [copied, setCopied] = useState(false);
-  const userId = 'USER123456';
-  const referralLink = `https://viralagentone.com/ref/${userId}`;
+  const [affiliateData, setAffiliateData] = useState<AffiliateData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const fetchAffiliateData = async () => {
+      try {
+        // Create affiliate link if it doesn't exist
+        const { data: affiliateLink, error: linkError } = await supabase.rpc('create_affiliate_link', {
+          user_uuid: user.id
+        });
+
+        if (linkError) {
+          console.error('Error creating affiliate link:', linkError);
+          setLoading(false);
+          return;
+        }
+
+        // Fetch affiliate commissions and stats
+        const { data: affiliateLinkData } = await supabase
+          .from('affiliate_links')
+          .select('id')
+          .eq('user_id', user.id)
+          .single();
+
+        if (affiliateLinkData) {
+          const { data: commissions, error: commissionsError } = await supabase
+            .from('affiliate_commissions')
+            .select('amount, created_at')
+            .eq('affiliate_id', affiliateLinkData.id);
+
+          if (commissionsError) {
+            console.error('Error fetching commissions:', commissionsError);
+          }
+
+          // Calculate stats
+          const totalEarnings = commissions?.reduce((sum, commission) => sum + commission.amount, 0) || 0;
+          const totalReferrals = commissions?.length || 0;
+          const conversionRate = totalReferrals > 0 ? (totalReferrals / Math.max(totalReferrals * 10, 1)) * 100 : 0; // Simplified calculation
+
+          setAffiliateData({
+            affiliateCode: affiliateLink,
+            totalEarnings,
+            totalReferrals,
+            conversionRate: Math.min(conversionRate, 100) // Cap at 100%
+          });
+        }
+      } catch (error) {
+        console.error('Error fetching affiliate data:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAffiliateData();
+  }, [user]);
+
+  // Redirect if not authenticated
+  if (!user) {
+    return <Navigate to="/login" />;
+  }
+
+  const referralLink = `https://viralagentone.com/ref/${affiliateData?.affiliateCode || 'loading'}`;
 
   const copyLink = () => {
     navigator.clipboard.writeText(referralLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-
-  const totalEarnings = 2847.50;
-  const totalReferrals = 47;
-  const conversionRate = 8.4;
 
   return (
     <div className="min-h-screen bg-background overflow-x-hidden">
@@ -60,17 +129,23 @@ const AffiliatePage = () => {
           >
             <div className="glass-card p-6 text-center hover:neon-border transition-all duration-500">
               <DollarSign size={32} className="text-primary mx-auto mb-4" />
-              <p className="text-3xl font-syne font-bold text-foreground">${totalEarnings.toFixed(2)}</p>
+              <p className="text-3xl font-syne font-bold text-foreground">
+                ${loading ? '...' : affiliateData?.totalEarnings.toFixed(2) || '0.00'}
+              </p>
               <p className="text-muted-foreground">Total Earnings</p>
             </div>
             <div className="glass-card p-6 text-center hover:neon-border transition-all duration-500">
               <Users size={32} className="text-primary mx-auto mb-4" />
-              <p className="text-3xl font-syne font-bold text-foreground">{totalReferrals}</p>
+              <p className="text-3xl font-syne font-bold text-foreground">
+                {loading ? '...' : affiliateData?.totalReferrals || 0}
+              </p>
               <p className="text-muted-foreground">Total Referrals</p>
             </div>
             <div className="glass-card p-6 text-center hover:neon-border transition-all duration-500">
               <TrendingUp size={32} className="text-primary mx-auto mb-4" />
-              <p className="text-3xl font-syne font-bold text-foreground">{conversionRate}%</p>
+              <p className="text-3xl font-syne font-bold text-foreground">
+                {loading ? '...' : `${affiliateData?.conversionRate.toFixed(1) || '0.0'}%`}
+              </p>
               <p className="text-muted-foreground">Conversion Rate</p>
             </div>
           </motion.div>
