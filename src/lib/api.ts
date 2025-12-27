@@ -165,7 +165,7 @@ export const contentApi = {
     return true
   },
 
-  // Generate script using AI (placeholder)
+  // Generate script using AI (OpenAI)
   generateScript: async (trendId: string, prompt?: string) => {
     // Deduct credits for script generation
     try {
@@ -177,39 +177,74 @@ export const contentApi = {
     // Get trend details
     const trend = await trendsApi.getTrend(trendId)
 
-    // This would call OpenAI API
-    // For now, return mock generated script
-    const mockScript = {
-      title: `Viral Script: ${trend.topic}`,
-      content: `Hook: "What if I told you that ${trend.topic} could change everything?"
-
-Intro: "Today we're diving deep into ${trend.topic}. This trend is exploding with a ${trend.viral_score}% viral score!"
-
-Body: "Here's what you need to know:
-1. The current state of ${trend.topic}
-2. Why it's trending now
-3. How you can leverage this trend
-4. Actionable tips to get started
-
-Remember, timing is everything in social media!"
-
-CTA: "Like and follow for more viral content. What's your take on ${trend.topic}? Comment below!"`,
-      scriptData: {
-        duration: '60 seconds',
-        hooks: ['Question hook', 'Problem hook', 'Statistic hook'],
-        structure: ['Hook', 'Intro', 'Body', 'CTA']
-      }
+    // Get API key
+    const apiKey = await apiKeysApi.getApiKey('openai')
+    if (!apiKey) {
+      throw new Error('OpenAI API key not found. Please add it in API Keys section.')
     }
 
-    // Create content record
-    return await contentApi.createContent({
-      trendId,
-      type: 'script',
-      title: mockScript.title,
-      content: mockScript.content,
-      scriptData: mockScript.scriptData,
-      creditsUsed: 10
-    })
+    const openaiPrompt = prompt || `Create a viral social media script about: ${trend.topic}
+
+Requirements:
+- Hook: Attention-grabbing opening (question, problem, or statistic)
+- Intro: Explain the trend and its viral potential (${trend.viral_score}% score)
+- Body: Key insights, tips, and actionable advice
+- CTA: Call to action for engagement
+
+Format as a complete script with timing notes. Make it engaging and shareable.`
+
+    try {
+      const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model: 'gpt-4',
+          messages: [
+            {
+              role: 'system',
+              content: 'You are a viral content creation expert. Create engaging, shareable scripts that drive social media engagement.'
+            },
+            {
+              role: 'user',
+              content: openaiPrompt
+            }
+          ],
+          max_tokens: 1500,
+          temperature: 0.7
+        })
+      })
+
+      if (!response.ok) {
+        throw new Error(`OpenAI API error: ${response.status}`)
+      }
+
+      const data = await response.json()
+      const generatedContent = data.choices[0].message.content
+
+      // Parse the script content and create structured data
+      const scriptData = {
+        duration: '60 seconds',
+        hooks: ['Question hook', 'Problem hook', 'Statistic hook'],
+        structure: ['Hook', 'Intro', 'Body', 'CTA'],
+        generatedBy: 'openai'
+      }
+
+      // Create content record
+      return await contentApi.createContent({
+        trendId,
+        type: 'script',
+        title: `Viral Script: ${trend.topic}`,
+        content: generatedContent,
+        scriptData,
+        creditsUsed: 10
+      })
+    } catch (error) {
+      console.error('OpenAI API error:', error)
+      throw new Error('Failed to generate script with OpenAI. Please try again.')
+    }
   }
 }
 
@@ -351,8 +386,21 @@ export const postsApi = {
     return data
   },
 
-  // Publish post to platform
-  publishPost: async (data: { platform: string; contentId?: string; content: string }) => {
+  // Publish post to platform (Ayrshare API)
+  publishPost: async (data: { platform: string; contentId?: string; content: string; mediaUrls?: string[] }) => {
+    // Deduct credits for social post
+    try {
+      await creditApi.deductCredits('social_post')
+    } catch (error) {
+      throw new Error('Insufficient credits for social posting')
+    }
+
+    // Get Ayrshare API key
+    const ayrshareToken = await apiKeysApi.getApiKey('ayrshare')
+    if (!ayrshareToken) {
+      throw new Error('Ayrshare API key not found. Please add it in API Keys section.')
+    }
+
     // Create new post record
     const { data: newPost, error: createError } = await supabase
       .from('posts')
@@ -368,36 +416,72 @@ export const postsApi = {
 
     if (createError) throw createError
 
-    // Simulate posting delay
-    await new Promise(resolve => setTimeout(resolve, 3000))
+    try {
+      // Prepare Ayrshare post data
+      const ayrshareData: Record<string, unknown> = {
+        post: data.content,
+        platforms: [data.platform],
+        mediaUrls: data.mediaUrls || []
+      }
 
-    // Update status to posted and add mock engagement data
-    const { data: updatedPost, error } = await supabase
-      .from('posts')
-      .update({
-        status: 'posted',
-        posted_at: new Date().toISOString(),
-        post_url: `https://${data.platform}.com/post/${newPost.id}`,
-        reach: Math.floor(Math.random() * 10000) + 1000,
-        likes: Math.floor(Math.random() * 500) + 50,
-        comments: Math.floor(Math.random() * 50) + 5,
-        shares: Math.floor(Math.random() * 20) + 1,
-        engagement_data: {
-          clicks: Math.floor(Math.random() * 200) + 20,
-          saves: Math.floor(Math.random() * 50) + 5,
-          profile_visits: Math.floor(Math.random() * 30) + 3
-        }
+      // Call Ayrshare API
+      const response = await fetch('https://app.ayrshare.com/api/post', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${ayrshareToken}`
+        },
+        body: JSON.stringify(ayrshareData)
       })
-      .eq('id', newPost.id)
-      .select()
-      .single()
 
-    if (error) throw error
+      if (!response.ok) {
+        throw new Error(`Ayrshare API error: ${response.status}`)
+      }
 
-    return {
-      success: true,
-      message: `Successfully posted to ${data.platform}`,
-      post: updatedPost
+      const ayrshareResponse = await response.json()
+
+      // Update post with real data from Ayrshare
+      const { data: updatedPost, error: updateError } = await supabase
+        .from('posts')
+        .update({
+          status: 'posted',
+          posted_at: new Date().toISOString(),
+          post_url: ayrshareResponse.postUrls?.[data.platform] || `https://${data.platform}.com/post/${ayrshareResponse.id}`,
+          ayrshare_id: ayrshareResponse.id,
+          ayrshare_response: ayrshareResponse,
+          reach: 0, // Will be updated by analytics later
+          likes: 0,
+          comments: 0,
+          shares: 0,
+          engagement_data: {
+            ayrshare_status: ayrshareResponse.status,
+            post_id: ayrshareResponse.id
+          }
+        })
+        .eq('id', newPost.id)
+        .select()
+        .single()
+
+      if (updateError) throw updateError
+
+      return {
+        success: true,
+        message: `Successfully posted to ${data.platform}`,
+        post: updatedPost,
+        ayrshare_response: ayrshareResponse
+      }
+    } catch (error) {
+      // Update post status to failed
+      await supabase
+        .from('posts')
+        .update({
+          status: 'failed',
+          ayrshare_response: { error: error instanceof Error ? error.message : 'Unknown error' }
+        })
+        .eq('id', newPost.id)
+
+      console.error('Ayrshare API error:', error)
+      throw new Error('Failed to post to social media. Please try again.')
     }
   },
 
@@ -433,24 +517,110 @@ export const videoAssetsApi = {
     return data
   },
 
-  // Generate video assets for content (Pexels mock)
+  // Generate video assets for content (Pexels API)
   generateVideoAssets: async (contentId: string, keywords: string[]) => {
-    // Call the PostgreSQL function to generate mock assets
-    const { error } = await supabase.rpc('generate_mock_video_assets', {
-      content_uuid: contentId
-    })
+    const apiKey = await apiKeysApi.getApiKey('pexels')
+    if (!apiKey) {
+      throw new Error('Pexels API key not found. Please add it in API Keys section.')
+    }
 
-    if (error) throw error
+    try {
+      const searchQuery = keywords.join(' ') || 'background video'
+      const response = await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(searchQuery)}&per_page=10&orientation=landscape`, {
+        method: 'GET',
+        headers: {
+          'Authorization': apiKey
+        }
+      })
 
-    // Return the generated assets
-    return await videoAssetsApi.getVideoAssets(contentId)
+      if (!response.ok) {
+        throw new Error(`Pexels API error: ${response.status}`)
+      }
+
+      const data = await response.json()
+
+      // Transform Pexels response and save to database
+      const videoAssets = data.videos.map((video: Record<string, unknown>) => {
+        const videoFiles = video.video_files as unknown[] || []
+        const user = video.user as Record<string, unknown> || {}
+        return {
+          content_id: contentId,
+          asset_type: 'video',
+          asset_url: (videoFiles[0] as Record<string, unknown>)?.link as string || video.url as string,
+          thumbnail_url: video.image as string,
+          title: (user.name as string) || 'Pexels Video',
+          description: video.url as string,
+          metadata: {
+            duration: video.duration as number,
+            width: video.width as number,
+            height: video.height as number,
+            fps: (videoFiles[0] as Record<string, unknown>)?.fps as number || 30,
+            file_size: (videoFiles[0] as Record<string, unknown>)?.file_size as number || 0,
+            source: 'pexels',
+            video_id: video.id as string
+          },
+          tags: keywords,
+          is_active: true
+        }
+      })
+
+      // Insert video assets into database
+      const { data: insertedAssets, error: insertError } = await supabase
+        .from('video_assets')
+        .insert(videoAssets)
+        .select()
+
+      if (insertError) throw insertError
+
+      return insertedAssets
+    } catch (error) {
+      console.error('Pexels API error:', error)
+      throw new Error('Failed to fetch video assets from Pexels. Please try again.')
+    }
   },
 
-  // Get voiceover options (ElevenLabs mock)
+  // Get voiceover options (ElevenLabs API)
   getVoiceoverOptions: async () => {
-    const { data, error } = await supabase.rpc('generate_voiceover_options')
-    if (error) throw error
-    return data
+    const apiKey = await apiKeysApi.getApiKey('elevenlabs')
+    if (!apiKey) {
+      throw new Error('ElevenLabs API key not found. Please add it in API Keys section.')
+    }
+
+    try {
+      const response = await fetch('https://api.elevenlabs.io/v1/voices', {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json'
+        }
+      })
+
+      if (!response.ok) {
+        throw new Error(`ElevenLabs API error: ${response.status}`)
+      }
+
+      const data = await response.json()
+
+      // Transform ElevenLabs response to our format
+      return data.voices.map((voice: Record<string, unknown>) => {
+        const labels = voice.labels as Record<string, unknown> || {}
+        return {
+          id: voice.voice_id as string,
+          name: voice.name as string,
+          language: (voice.language as string) || 'en',
+          accent: (voice.accent as string) || 'neutral',
+          gender: (labels.gender as string) || 'neutral',
+          age: (labels.age as string) || 'adult',
+          style: (labels.style as string) || 'neutral',
+          preview_url: voice.preview_url as string,
+          description: (voice.description as string) || `${voice.name} - ${(labels.accent as string) || 'Neutral'} accent`
+        }
+      })
+    } catch (error) {
+      console.error('ElevenLabs API error:', error)
+      throw new Error('Failed to fetch voice options from ElevenLabs. Please try again.')
+    }
   },
 
   // Update content with video assembly data

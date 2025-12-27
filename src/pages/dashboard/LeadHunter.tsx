@@ -73,9 +73,10 @@ const LeadHunter = () => {
   };
 
   const selectAll = () => {
-    if (leads && selectedLeads.length === leads.length) {
+    if (!leads) return;
+    if (selectedLeads.length === leads.length) {
       setSelectedLeads([]);
-    } else if (leads) {
+    } else {
       setSelectedLeads(leads.map(l => l.id));
     }
   };
@@ -214,7 +215,7 @@ const LeadHunter = () => {
                 <th className="text-left py-4 px-6">
                   <input
                     type="checkbox"
-                    checked={selectedLeads.length === leads.length}
+                    checked={leads ? selectedLeads.length === leads.length : false}
                     onChange={selectAll}
                     className="w-4 h-4 rounded border-border bg-transparent accent-primary"
                   />
@@ -242,6 +243,9 @@ const LeadHunter = () => {
                   <td colSpan={7} className="py-12 text-center">
                     <div className="text-red-400">
                       <p>Failed to load leads</p>
+                      <p className="text-sm text-red-300 mt-1">
+                        {leadsError instanceof Error ? leadsError.message : 'Unknown error'}
+                      </p>
                       <button
                         onClick={() => window.location.reload()}
                         className="text-sm text-primary hover:underline mt-2"
@@ -274,7 +278,7 @@ const LeadHunter = () => {
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/30 to-primary/10 flex items-center justify-center neon-glow">
                           <span className="text-primary font-semibold text-sm">
-                            {lead.name.split(' ').map(n => n[0]).join('')}
+                            {lead.name ? lead.name.split(' ').map(n => n[0]).join('').toUpperCase() : '?'}
                           </span>
                         </div>
                         <div>
