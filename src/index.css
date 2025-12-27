@@ -76,6 +76,13 @@
     font-family: 'Inter', sans-serif;
     overflow-x: hidden;
     min-height: 100vh;
+    /* Prevent accidental text selection globally */
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+    /* Remove mobile tap highlight */
+    -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -192,4 +199,72 @@
   .animation-delay-600 { animation-delay: 600ms; }
   .animation-delay-800 { animation-delay: 800ms; }
   .animation-delay-1000 { animation-delay: 1000ms; }
+
+  /* Text selection utilities */
+  .select-text {
+    -webkit-user-select: text;
+    -moz-user-select: text;
+    -ms-user-select: text;
+    user-select: text;
+  }
+
+  .select-none {
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+  }
+
+  /* Mobile tap highlight removal */
+  .tap-transparent {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Interactive elements - prevent highlighting */
+  button,
+  .btn-neon,
+  .btn-glass,
+  [role="button"],
+  input,
+  textarea,
+  select,
+  a,
+  .glass-card,
+  .glass,
+  .glass-strong {
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Allow text selection in content areas */
+  .content-script,
+  .lead-data,
+  .code-block,
+  .script-output,
+  pre,
+  code,
+  .selectable-text {
+    -webkit-user-select: text;
+    -moz-user-select: text;
+    -ms-user-select: text;
+    user-select: text;
+  }
+
+  /* Ensure form inputs are selectable */
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="url"],
+  textarea,
+  .form-input {
+    -webkit-user-select: text;
+    -moz-user-select: text;
+    -ms-user-select: text;
+    user-select: text;
+  }
 }

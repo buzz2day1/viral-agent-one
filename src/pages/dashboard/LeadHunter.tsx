@@ -299,12 +299,12 @@ const LeadHunter = () => {
                       <div className="space-y-1">
                         <p className="text-sm text-muted-foreground flex items-center gap-2">
                           <Mail size={12} />
-                          {lead.email}
+                          <span className="select-text lead-data">{lead.email}</span>
                         </p>
                         {lead.phone && (
                           <p className="text-xs text-muted-foreground flex items-center gap-2">
                             <Phone size={12} />
-                            {lead.phone}
+                            <span className="select-text lead-data">{lead.phone}</span>
                           </p>
                         )}
                       </div>

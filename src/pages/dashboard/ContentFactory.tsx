@@ -204,7 +204,7 @@ const ContentFactory = () => {
           {/* Script Output */}
           <div className="h-[400px] p-4 overflow-y-auto font-mono text-sm bg-black/30">
             {script ? (
-              <pre className="whitespace-pre-wrap text-foreground/90">{script}</pre>
+              <pre className="whitespace-pre-wrap text-foreground/90 select-text script-output">{script}</pre>
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                 <FileText size={48} className="mb-4 opacity-30" />
