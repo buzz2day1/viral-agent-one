@@ -242,15 +242,38 @@ const JVPage = () => {
                 </p>
               </motion.div>
 
-              <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {['Banner Pack', 'Email Swipes', 'Social Media Kit'].map((resource) => (
-                  <div key={resource} className="glass-card p-8 text-center hover:neon-border transition-all duration-500">
-                    <div className="aspect-video bg-gradient-to-br from-primary/20 to-primary/5 rounded-xl mb-4 flex items-center justify-center">
-                      <Star size={48} className="text-primary/50" />
+            <motion.div variants={itemVariants} className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {[
+                  {
+                    name: 'Banner Pack',
+                    icon: '📊',
+                    description: 'High-converting marketing banners',
+                    type: 'banner_pack',
+                    count: 3
+                  },
+                  {
+                    name: 'Email Swipes',
+                    icon: '📧',
+                    description: 'Proven email templates & copy',
+                    type: 'email_swipe',
+                    count: 5
+                  },
+                  {
+                    name: 'Social Media Kit',
+                    icon: '📱',
+                    description: 'Posts, captions & content templates',
+                    type: 'social_media_kit',
+                    count: 8
+                  }
+                ].map((resource) => (
+                  <div key={resource.name} className="glass-card p-8 text-center hover:neon-border transition-all duration-500">
+                    <div className="aspect-video bg-gradient-to-br from-primary/20 to-primary/5 rounded-xl mb-4 flex items-center justify-center text-4xl">
+                      {resource.icon}
                     </div>
-                    <h3 className="font-syne font-bold text-lg text-foreground mb-2">{resource}</h3>
-                    <p className="text-sm text-muted-foreground mb-4">High-quality assets ready to use</p>
-                    <button className="btn-glass py-2 px-6 text-sm">Download</button>
+                    <h3 className="font-syne font-bold text-lg text-foreground mb-2">{resource.name}</h3>
+                    <p className="text-sm text-muted-foreground mb-2">{resource.description}</p>
+                    <p className="text-xs text-primary mb-4">{resource.count} resources available</p>
+                    <button className="btn-glass py-2 px-6">View Resources</button>
                   </div>
                 ))}
               </motion.div>

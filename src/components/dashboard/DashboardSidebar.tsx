@@ -1,4 +1,4 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   LayoutDashboard,
@@ -11,8 +11,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Zap,
+  Shield,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useAuth } from '@/hooks/useAuth';
+import { supabase } from '@/lib/supabase';
 
 const menuItems = [
   { name: 'Overview', icon: LayoutDashboard, path: '/dashboard' },
@@ -28,7 +31,33 @@ const bottomItems = [
 
 const DashboardSidebar = () => {
   const [collapsed, setCollapsed] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, signOut } = useAuth();
+
+  useEffect(() => {
+    const checkAdminAccess = async () => {
+      if (!user) return;
+
+      try {
+        const { data: isAdminUser } = await supabase.rpc('is_admin_user', {
+          user_email: user.email
+        });
+        setIsAdmin(isAdminUser || false);
+      } catch (error) {
+        console.error('Admin check failed:', error);
+        setIsAdmin(false);
+      }
+    };
+
+    checkAdminAccess();
+  }, [user]);
+
+  const handleLogout = async () => {
+    await signOut();
+    navigate('/login');
+  };
 
   return (
     <motion.aside
@@ -89,7 +118,7 @@ const DashboardSidebar = () => {
                       className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-primary rounded-r-full neon-glow"
                     />
                   )}
-                  
+
                   <item.icon
                     size={22}
                     className={`flex-shrink-0 transition-all duration-300 ${
@@ -99,7 +128,7 @@ const DashboardSidebar = () => {
                   {!collapsed && (
                     <span className="font-medium whitespace-nowrap">{item.name}</span>
                   )}
-                  
+
                   {/* Hover glow effect */}
                   {isActive && (
                     <div className="absolute inset-0 bg-gradient-to-r from-primary/10 to-transparent pointer-events-none" />
@@ -108,6 +137,47 @@ const DashboardSidebar = () => {
               </motion.div>
             );
           })}
+
+          {/* Admin Panel Link - Only show for admins */}
+          {isAdmin && (
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: menuItems.length * 0.05 }}
+            >
+              <Link
+                to="/admin/dashboard"
+                className={`flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300 group relative overflow-hidden ${
+                  location.pathname === '/admin/dashboard'
+                    ? 'bg-red-500/10 text-red-400'
+                    : 'text-muted-foreground hover:bg-red-500/10 hover:text-red-400'
+                }`}
+              >
+                {/* Active indicator */}
+                {location.pathname === '/admin/dashboard' && (
+                  <motion.div
+                    layoutId="activeIndicator"
+                    className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-red-500 rounded-r-full"
+                  />
+                )}
+
+                <Shield
+                  size={22}
+                  className={`flex-shrink-0 transition-all duration-300 ${
+                    location.pathname === '/admin/dashboard' ? 'text-red-400' : 'group-hover:text-red-400'
+                  }`}
+                />
+                {!collapsed && (
+                  <span className="font-medium whitespace-nowrap">Admin Panel</span>
+                )}
+
+                {/* Hover glow effect */}
+                {location.pathname === '/admin/dashboard' && (
+                  <div className="absolute inset-0 bg-gradient-to-r from-red-500/10 to-transparent pointer-events-none" />
+                )}
+              </Link>
+            </motion.div>
+          )}
         </nav>
 
         {/* Agent Status */}
@@ -159,7 +229,10 @@ const DashboardSidebar = () => {
             );
           })}
 
-          <button className="flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300 text-muted-foreground hover:bg-destructive/10 hover:text-destructive w-full">
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300 text-muted-foreground hover:bg-destructive/10 hover:text-destructive w-full"
+          >
             <LogOut size={22} className="flex-shrink-0" />
             {!collapsed && <span className="font-medium whitespace-nowrap">Logout</span>}
           </button>

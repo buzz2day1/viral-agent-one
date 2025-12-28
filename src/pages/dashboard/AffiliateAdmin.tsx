@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
-import { useState, useEffect } from 'react';
-import { Users, DollarSign, CreditCard, TrendingUp, CheckCircle, XCircle, Clock, Eye, BarChart3, AlertTriangle, Crown, User, Shield, Zap, Settings, Mail, Key, Plus, Trash2, Edit3, UserCheck, UserX, Lock } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Users, DollarSign, CreditCard, TrendingUp, CheckCircle, XCircle, Clock, Eye, BarChart3, AlertTriangle, Crown, User, Shield, Zap, Settings, Mail, Key, Plus, Trash2, Edit3, UserCheck, UserX, Lock, Gift } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -72,7 +72,7 @@ const AdminDashboard = () => {
   const [topAffiliates, setTopAffiliates] = useState<TopAffiliate[]>([]);
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'withdrawals' | 'analytics' | 'danger'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'withdrawals' | 'resources' | 'analytics' | 'danger'>('overview');
   const [showRejectWarning, setShowRejectWarning] = useState<string | null>(null);
   const [newApiKey, setNewApiKey] = useState({ provider: '', api_key: '' });
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -82,11 +82,7 @@ const AdminDashboard = () => {
   const [checkingAccess, setCheckingAccess] = useState(true);
   const { user } = useAuth();
 
-  useEffect(() => {
-    checkAccess();
-  }, [user]);
-
-  const checkAccess = async () => {
+  const checkAccess = useCallback(async () => {
     if (!user) {
       setCheckingAccess(false);
       return;
@@ -123,7 +119,11 @@ const AdminDashboard = () => {
     } finally {
       setCheckingAccess(false);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    checkAccess();
+  }, [checkAccess]);
 
   const unlockDangerZone = async () => {
     if (!masterPassword) return;
@@ -428,6 +428,7 @@ const AdminDashboard = () => {
           {[
             { id: 'overview', label: 'System Overview', icon: BarChart3 },
             { id: 'withdrawals', label: 'Affiliate Commissions', icon: CreditCard },
+            { id: 'resources', label: 'Affiliate Resources', icon: Gift },
             { id: 'analytics', label: 'Analytics & Fraud', icon: TrendingUp },
             { id: 'danger', label: '⚠️ Danger Zone', icon: AlertTriangle }
           ].map((tab) => (
@@ -623,6 +624,118 @@ const AdminDashboard = () => {
                   <p className="text-muted-foreground">No pending commission requests</p>
                 </div>
               )}
+            </div>
+          </motion.div>
+        )}
+
+        {/* Resources Tab */}
+        {activeTab === 'resources' && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="space-y-6"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-syne font-bold text-2xl text-foreground">Affiliate Resources Management</h2>
+              <div className="text-sm text-muted-foreground">
+                Manage downloadable resources for affiliates
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* Banner Pack */}
+              <div className="glass-card p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center">
+                    <Gift size={24} className="text-blue-500" />
+                  </div>
+                  <div>
+                    <h3 className="font-syne font-bold text-lg text-foreground">Banner Pack</h3>
+                    <p className="text-sm text-muted-foreground">Marketing banners & graphics</p>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  <button className="btn-neon w-full py-2 text-sm">Upload Banner</button>
+                  <button className="glass w-full py-2 text-sm">View Banners (3)</button>
+                  <button className="glass w-full py-2 text-sm text-red-400">Delete All</button>
+                </div>
+              </div>
+
+              {/* Email Swipes */}
+              <div className="glass-card p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-green-500/20 flex items-center justify-center">
+                    <Mail size={24} className="text-green-500" />
+                  </div>
+                  <div>
+                    <h3 className="font-syne font-bold text-lg text-foreground">Email Swipes</h3>
+                    <p className="text-sm text-muted-foreground">Email templates & copy</p>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  <button className="btn-neon w-full py-2 text-sm">Upload Email</button>
+                  <button className="glass w-full py-2 text-sm">View Emails (5)</button>
+                  <button className="glass w-full py-2 text-sm text-red-400">Delete All</button>
+                </div>
+              </div>
+
+              {/* Social Media Kit */}
+              <div className="glass-card p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-12 h-12 rounded-xl bg-purple-500/20 flex items-center justify-center">
+                    <Zap size={24} className="text-purple-500" />
+                  </div>
+                  <div>
+                    <h3 className="font-syne font-bold text-lg text-foreground">Social Media Kit</h3>
+                    <p className="text-sm text-muted-foreground">Posts, captions & content</p>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  <button className="btn-neon w-full py-2 text-sm">Upload Content</button>
+                  <button className="glass w-full py-2 text-sm">View Posts (8)</button>
+                  <button className="glass w-full py-2 text-sm text-red-400">Delete All</button>
+                </div>
+              </div>
+            </div>
+
+            {/* Resource Statistics */}
+            <div className="glass-card p-8">
+              <h3 className="font-syne font-bold text-xl text-foreground mb-6">Resource Usage Stats</h3>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <div className="text-center">
+                  <div className="text-3xl font-bold text-primary mb-2">16</div>
+                  <p className="text-sm text-muted-foreground">Total Resources</p>
+                </div>
+                <div className="text-center">
+                  <div className="text-3xl font-bold text-blue-500 mb-2">247</div>
+                  <p className="text-sm text-muted-foreground">Downloads This Month</p>
+                </div>
+                <div className="text-center">
+                  <div className="text-3xl font-bold text-green-500 mb-2">89%</div>
+                  <p className="text-sm text-muted-foreground">Affiliate Satisfaction</p>
+                </div>
+                <div className="text-center">
+                  <div className="text-3xl font-bold text-purple-500 mb-2">2.3GB</div>
+                  <p className="text-sm text-muted-foreground">Storage Used</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Upload Modal Placeholder */}
+            <div className="glass-card p-8 border-dashed border-2 border-primary/30">
+              <div className="text-center">
+                <Gift size={48} className="text-primary/50 mx-auto mb-4" />
+                <h3 className="font-syne font-bold text-lg text-foreground mb-2">Upload New Resource</h3>
+                <p className="text-muted-foreground mb-6">
+                  Drag & drop files or click to browse. Supports images, PDFs, videos, and documents.
+                </p>
+                <button className="btn-neon px-8 py-3">
+                  Choose Files
+                </button>
+                <p className="text-xs text-muted-foreground mt-4">
+                  Max file size: 50MB • Supported: JPG, PNG, PDF, MP4, DOC, TXT
+                </p>
+              </div>
             </div>
           </motion.div>
         )}

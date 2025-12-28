@@ -4,6 +4,7 @@ import Hero from '@/components/landing/Hero';
 import BentoGrid from '@/components/landing/BentoGrid';
 import PricingTable from '@/components/landing/PricingTable';
 import FounderSection from '@/components/landing/FounderSection';
+import ContactSection from '@/components/landing/ContactSection';
 import SEO from '@/components/SEO';
 import PerformanceOptimizer from '@/components/PerformanceOptimizer';
 
@@ -69,6 +70,7 @@ const Index = () => {
             <BentoGrid />
             <PricingTable />
             <FounderSection />
+            <ContactSection />
           </main>
           <Footer />
         </div>

@@ -16,6 +16,7 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
 import IncomeDisclaimer from "./pages/IncomeDisclaimer";
 import Success from "./pages/Success";
+import Contact from "./pages/Contact";
 import NotFound from "./pages/NotFound";
 import DashboardLayout from "./components/dashboard/DashboardLayout";
 import DashboardOverview from "./pages/dashboard/DashboardOverview";
@@ -75,12 +76,13 @@ const AppContent = () => {
         <Route path="/login" element={user ? <Navigate to="/dashboard" /> : <Login />} />
         <Route path="/signup" element={user ? <Navigate to="/dashboard" /> : <Signup />} />
         <Route path="/jv" element={<JVPage />} />
-        <Route path="/affiliate" element={<AffiliatePage />} />
+        <Route path="/affiliate" element={user ? <AffiliatePage /> : <Navigate to="/login" />} />
         <Route path="/ref/:code" element={<Navigate to="/" replace />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/terms" element={<TermsOfService />} />
         <Route path="/disclaimer" element={<IncomeDisclaimer />} />
         <Route path="/success" element={<Success />} />
+        <Route path="/contact" element={<Contact />} />
         <Route path="/admin/dashboard" element={<AffiliateAdmin />} />
         <Route path="/dashboard" element={user ? <DashboardLayout /> : <Navigate to="/login" />}>
           <Route index element={<DashboardOverview />} />

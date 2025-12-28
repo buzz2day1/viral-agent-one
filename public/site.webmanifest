@@ -15,7 +15,13 @@
       "src": "/favicon.png",
       "sizes": "96x96",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
@@ -35,7 +41,7 @@
       "name": "Trend Radar",
       "short_name": "Trends",
       "description": "Discover viral marketing trends",
-      "url": "/dashboard/trend-radar",
+      "url": "/dashboard/trends",
       "icons": [
         {
           "src": "/favicon.png",
@@ -47,7 +53,7 @@
       "name": "Content Factory",
       "short_name": "Content",
       "description": "Generate AI-powered content",
-      "url": "/dashboard/content-factory",
+      "url": "/dashboard/content",
       "icons": [
         {
           "src": "/favicon.png",
@@ -59,7 +65,7 @@
       "name": "Lead Hunter",
       "short_name": "Leads",
       "description": "Find and nurture leads automatically",
-      "url": "/dashboard/lead-hunter",
+      "url": "/dashboard/leads",
       "icons": [
         {
           "src": "/favicon.png",
