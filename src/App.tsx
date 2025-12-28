@@ -27,6 +27,7 @@ import GrowthAnalytics from "./pages/dashboard/GrowthAnalytics";
 import SocialAccounts from "./pages/dashboard/SocialAccounts";
 import ApiKeys from "./pages/dashboard/ApiKeys";
 import AffiliateAdmin from "./pages/dashboard/AffiliateAdmin";
+import Settings from "./pages/dashboard/Settings";
 
 const queryClient = new QueryClient();
 
@@ -90,6 +91,7 @@ const AppContent = () => {
           <Route path="analytics" element={<GrowthAnalytics />} />
           <Route path="social-accounts" element={<SocialAccounts />} />
           <Route path="api-keys" element={<ApiKeys />} />
+          <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
