@@ -16,7 +16,7 @@ const steps = [
   },
   {
     title: "Made with ❤️ by an Underdog",
-    description: "This platform was built by someone who started with nothing but a dream. Every feature here represents countless hours of grinding, learning, and refusing to give up. Welcome to the revolution.",
+    description: "I'm Ashad. I built this tool from my bedroom in Jaipur after 35+ failed attempts. ViralAgent.one is my soul in code. I want you to win, because when the underdog wins, the world changes.",
     icon: Play,
     highlight: null,
   },
@@ -95,7 +95,18 @@ const OnboardingTour = ({ isOpen, onClose }: OnboardingTourProps) => {
   const IconComponent = currentStepData.icon;
 
   return (
-    <AnimatePresence>
+    <div>
+      <style>{`
+        @keyframes pulse-glow {
+          0% {
+            box-shadow: 0 0 20px rgba(57, 255, 20, 0.5), 0 0 40px rgba(57, 255, 20, 0.3), 0 0 60px rgba(57, 255, 20, 0.1);
+          }
+          100% {
+            box-shadow: 0 0 30px rgba(57, 255, 20, 0.8), 0 0 60px rgba(57, 255, 20, 0.5), 0 0 90px rgba(57, 255, 20, 0.2);
+          }
+        }
+      `}</style>
+      <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -144,9 +155,31 @@ const OnboardingTour = ({ isOpen, onClose }: OnboardingTourProps) => {
                 exit={{ y: -20, opacity: 0 }}
                 transition={{ duration: 0.3 }}
               >
-                <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-6">
-                  <IconComponent size={32} className="text-primary" />
-                </div>
+                {currentStep === 1 ? (
+                  <>
+                    <div
+                      className="w-80 h-80 aspect-square rounded-full mx-auto mb-4 relative overflow-hidden animate-pulse"
+                      style={{
+                        boxShadow: '0 0 20px rgba(57, 255, 20, 0.5), 0 0 40px rgba(57, 255, 20, 0.3), 0 0 60px rgba(57, 255, 20, 0.1)',
+                        animation: 'pulse-glow 2s ease-in-out infinite alternate'
+                      }}
+                    >
+                      <img
+                        src="/ashad.png"
+                        alt="Ashad Khan - Founder"
+                        className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-black/40 rounded-full"></div>
+                    </div>
+                    <p className="text-muted-foreground text-sm mb-6 max-w-lg mx-auto">
+                      Meet Ashad, the visionary behind ViralAgent.one
+                    </p>
+                  </>
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-6">
+                    <IconComponent size={32} className="text-primary" />
+                  </div>
+                )}
 
                 <h2 className="text-2xl font-syne font-bold text-foreground mb-4">
                   {currentStepData.title}
@@ -180,6 +213,10 @@ const OnboardingTour = ({ isOpen, onClose }: OnboardingTourProps) => {
                 <button
                   onClick={nextStep}
                   className="btn-neon px-8 py-3 flex items-center gap-2"
+                  style={{
+                    backgroundColor: currentStep === 1 ? '#39FF14' : undefined,
+                    color: currentStep === 1 ? 'black' : undefined
+                  }}
                 >
                   <span>
                     {currentStep === steps.length - 1 ? 'Start My Journey' : 'Next'}
@@ -209,6 +246,7 @@ const OnboardingTour = ({ isOpen, onClose }: OnboardingTourProps) => {
         </div>
       </motion.div>
     </AnimatePresence>
+    </div>
   );
 };
 

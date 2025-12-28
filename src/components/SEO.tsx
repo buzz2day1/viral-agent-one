@@ -143,11 +143,7 @@ const SEO = ({
       <meta name="theme-color" content="#39FF14" />
       <meta name="msapplication-TileColor" content="#39FF14" />
 
-      {/* Security Headers */}
-      <meta http-equiv="X-Content-Type-Options" content="nosniff" />
-      <meta http-equiv="X-Frame-Options" content="DENY" />
-      <meta http-equiv="X-XSS-Protection" content="1; mode=block" />
-      <meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
+
 
       {/* Performance Optimization */}
       <link rel="dns-prefetch" href="//fonts.googleapis.com" />
@@ -164,7 +160,6 @@ const SEO = ({
 
       {/* Preload critical resources */}
       <link rel="preload" href="/favicon.png" as="image" />
-      <link rel="preload" href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&display=swap" as="style" />
 
       {/* Favicons */}
       <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />

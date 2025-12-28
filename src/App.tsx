@@ -26,6 +26,7 @@ import DistributionHub from "./pages/dashboard/DistributionHub";
 import GrowthAnalytics from "./pages/dashboard/GrowthAnalytics";
 import SocialAccounts from "./pages/dashboard/SocialAccounts";
 import ApiKeys from "./pages/dashboard/ApiKeys";
+import AffiliateAdmin from "./pages/dashboard/AffiliateAdmin";
 
 const queryClient = new QueryClient();
 
@@ -79,6 +80,7 @@ const AppContent = () => {
         <Route path="/terms" element={<TermsOfService />} />
         <Route path="/disclaimer" element={<IncomeDisclaimer />} />
         <Route path="/success" element={<Success />} />
+        <Route path="/admin/dashboard" element={<AffiliateAdmin />} />
         <Route path="/dashboard" element={user ? <DashboardLayout /> : <Navigate to="/login" />}>
           <Route index element={<DashboardOverview />} />
           <Route path="trends" element={<TrendRadar />} />

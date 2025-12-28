@@ -23,6 +23,7 @@ const PerformanceOptimizer = ({
       link.as = 'image';
       link.href = src;
       link.fetchPriority = 'high';
+      link.setAttribute('data-temp', 'true');
       document.head.appendChild(link);
     });
 

@@ -843,30 +843,55 @@ export const apiKeysApi = {
 
 // Affiliate API
 export const affiliateApi = {
-  // Get user's affiliate link
+  // Get user's affiliate stats
+  getAffiliateStats: async () => {
+    const { data: user } = await supabase.auth.getUser()
+    if (!user.user) throw new Error('User not authenticated')
+
+    const { data, error } = await supabase.rpc('get_affiliate_stats', {
+      user_uuid: user.user.id
+    })
+
+    if (error) throw error
+    return data
+  },
+
+  // Get live click stats (today's clicks)
+  getLiveClickStats: async () => {
+    const { data: user } = await supabase.auth.getUser()
+    if (!user.user) throw new Error('User not authenticated')
+
+    const { data, error } = await supabase.rpc('get_live_click_stats', {
+      affiliate_uuid: user.user.id
+    })
+
+    if (error) throw error
+    return data
+  },
+
+  // Get affiliate link
   getAffiliateLink: async () => {
     const { data: user } = await supabase.auth.getUser()
     if (!user.user) throw new Error('User not authenticated')
 
-    const { data, error } = await supabase
+    // Try to get existing link
+    const { data: existingLink, error } = await supabase
       .from('affiliate_links')
       .select('*')
       .eq('user_id', user.user.id)
       .single()
 
-    // Create affiliate link if it doesn't exist
-    if (error && error.code === 'PGRST116') {
-      const { data: newLink, error: createError } = await supabase.rpc('create_affiliate_link', {
-        user_uuid: user.user.id
-      })
-
-      if (createError) throw createError
-      return newLink
-    } else if (error) {
-      throw error
+    if (existingLink) {
+      return existingLink
     }
 
-    return data
+    // Create new affiliate link if doesn't exist
+    const { data: newLink, error: createError } = await supabase.rpc('create_affiliate_link', {
+      user_uuid: user.user.id
+    })
+
+    if (createError) throw createError
+    return newLink
   },
 
   // Get affiliate commissions
@@ -875,6 +900,66 @@ export const affiliateApi = {
       .from('affiliate_commissions')
       .select('*')
       .order('created_at', { ascending: false })
+
+    if (error) throw error
+    return data
+  },
+
+  // Get withdrawal history
+  getWithdrawalHistory: async () => {
+    const { data: user } = await supabase.auth.getUser()
+    if (!user.user) throw new Error('User not authenticated')
+
+    const { data, error } = await supabase.rpc('get_withdrawal_history', {
+      affiliate_uuid: user.user.id
+    })
+
+    if (error) throw error
+    return data
+  },
+
+  // Request withdrawal
+  requestWithdrawal: async (amount: number, paymentMethod: string, paymentDetails?: Record<string, unknown>) => {
+    const { data: user } = await supabase.auth.getUser()
+    if (!user.user) throw new Error('User not authenticated')
+
+    const { data, error } = await supabase.rpc('process_affiliate_withdrawal', {
+      affiliate_uuid: user.user.id,
+      withdrawal_amount: amount,
+      payment_method: paymentMethod,
+      payment_details: paymentDetails || {}
+    })
+
+    if (error) throw error
+    return data
+  },
+
+  // Track affiliate click (for external links)
+  trackClick: async (affiliateCode: string) => {
+    const { data, error } = await supabase.rpc('track_affiliate_click', {
+      affiliate_code_param: affiliateCode
+    })
+
+    if (error) throw error
+    return data
+  },
+
+  // Get top affiliates leaderboard
+  getTopAffiliates: async (limit: number = 10) => {
+    const { data, error } = await supabase.rpc('get_top_affiliates', {
+      limit_count: limit
+    })
+
+    if (error) throw error
+    return data
+  },
+
+  // Get affiliate dashboard data (for admin)
+  getAffiliateDashboard: async () => {
+    const { data, error } = await supabase
+      .from('affiliate_dashboard')
+      .select('*')
+      .limit(50)
 
     if (error) throw error
     return data

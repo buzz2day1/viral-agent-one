@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS public.affiliate_links (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   user_id UUID REFERENCES public.users(id) ON DELETE CASCADE NOT NULL,
   affiliate_code TEXT UNIQUE NOT NULL,
-  commission_rate DECIMAL(5,2) DEFAULT 50.00, -- 50% commission
+  commission_rate DECIMAL(5,2) DEFAULT 30.00, -- 30% commission
   total_clicks INTEGER DEFAULT 0,
   total_sales INTEGER DEFAULT 0,
   total_earnings DECIMAL(10,2) DEFAULT 0.00,
@@ -287,6 +287,64 @@ CREATE TABLE IF NOT EXISTS public.jvzoo_purchases (
   raw_data JSONB DEFAULT '{}',
   processed_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Affiliate clicks table (for tracking clicks on affiliate links)
+CREATE TABLE IF NOT EXISTS public.affiliate_clicks (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  affiliate_id UUID REFERENCES public.affiliate_links(id) ON DELETE CASCADE NOT NULL,
+  ip_address INET,
+  user_agent TEXT,
+  referrer TEXT,
+  clicked_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Affiliate withdrawals table
+CREATE TABLE IF NOT EXISTS public.affiliate_withdrawals (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  affiliate_id UUID REFERENCES public.affiliate_links(id) ON DELETE CASCADE NOT NULL,
+  amount DECIMAL(10,2) NOT NULL CHECK (amount > 0),
+  payment_method TEXT NOT NULL CHECK (payment_method IN ('paypal', 'bank_transfer', 'crypto', 'other')),
+  payment_details JSONB DEFAULT '{}', -- encrypted payment details
+  status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'failed', 'cancelled')),
+  processed_at TIMESTAMP WITH TIME ZONE,
+  notes TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Admin audit log table
+CREATE TABLE IF NOT EXISTS public.admin_audit_log (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  admin_id UUID REFERENCES public.users(id) ON DELETE CASCADE NOT NULL,
+  admin_email TEXT NOT NULL,
+  action_type TEXT NOT NULL CHECK (action_type IN ('api_key_change', 'withdrawal_approve', 'withdrawal_reject', 'system_access', 'danger_zone_access')),
+  action_details JSONB DEFAULT '{}',
+  ip_address INET,
+  user_agent TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Admin security settings
+CREATE TABLE IF NOT EXISTS public.admin_security (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  setting_key TEXT UNIQUE NOT NULL,
+  setting_value TEXT NOT NULL,
+  description TEXT,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+-- Admin users table (dynamic admin management)
+CREATE TABLE IF NOT EXISTS public.admin_users (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES public.users(id) ON DELETE CASCADE NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  role TEXT DEFAULT 'admin' CHECK (role IN ('admin', 'super_admin')),
+  is_active BOOLEAN DEFAULT true,
+  granted_by UUID REFERENCES public.users(id),
+  granted_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+  UNIQUE(user_id)
 );
 
 -- =========================================
@@ -951,7 +1009,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Function to process JVZoo webhook
+-- Function to process JVZoo webhook (only gives commission on actual purchases)
 CREATE OR REPLACE FUNCTION public.process_jvzoo_purchase(
   txn_id TEXT,
   affiliate_code TEXT,
@@ -963,10 +1021,9 @@ CREATE OR REPLACE FUNCTION public.process_jvzoo_purchase(
 ) RETURNS BOOLEAN AS $$
 DECLARE
   affiliate_uuid UUID;
-  user_uuid UUID;
   commission_amount DECIMAL;
 BEGIN
-  -- Find affiliate
+  -- Find affiliate by code
   SELECT id INTO affiliate_uuid
   FROM public.affiliate_links
   WHERE affiliate_code = affiliate_code AND is_active = true;
@@ -980,15 +1037,16 @@ BEGIN
     purchaser_email, purchaser_name, raw_json
   );
 
-  -- Calculate and create commission if affiliate exists
+  -- Calculate and create commission if affiliate exists (only on actual purchase)
   IF affiliate_uuid IS NOT NULL THEN
-    commission_amount := amount * 0.50; -- 50% commission
+    commission_amount := amount * 0.30; -- 30% commission
 
     INSERT INTO public.affiliate_commissions (
-      affiliate_id, amount, description
+      affiliate_id, amount, description, status
     ) VALUES (
       affiliate_uuid, commission_amount,
-      'JVZoo commission for transaction ' || txn_id
+      'JVZoo commission for transaction ' || txn_id || ' ($' || amount || ' purchase)',
+      'paid' -- Mark as paid immediately since it's a real purchase
     );
 
     -- Update affiliate stats
@@ -1000,6 +1058,265 @@ BEGIN
   END IF;
 
   RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to get live click stats (today's clicks)
+CREATE OR REPLACE FUNCTION public.get_live_click_stats(affiliate_uuid UUID)
+RETURNS JSONB AS $$
+DECLARE
+  today_clicks INTEGER;
+  total_clicks INTEGER;
+  conversion_rate DECIMAL;
+BEGIN
+  -- Today's clicks
+  SELECT COUNT(*) INTO today_clicks
+  FROM public.affiliate_clicks
+  WHERE affiliate_id = affiliate_uuid
+    AND DATE(created_at) = CURRENT_DATE;
+
+  -- Total clicks
+  SELECT total_clicks INTO total_clicks
+  FROM public.affiliate_links
+  WHERE id = affiliate_uuid;
+
+  -- Conversion rate (simplified)
+  IF total_clicks > 0 THEN
+    SELECT ROUND((total_sales::DECIMAL / total_clicks::DECIMAL) * 100, 2) INTO conversion_rate
+    FROM public.affiliate_links
+    WHERE id = affiliate_uuid;
+  ELSE
+    conversion_rate := 0;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'today_clicks', today_clicks,
+    'total_clicks', COALESCE(total_clicks, 0),
+    'conversion_rate', conversion_rate
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to process affiliate withdrawal
+CREATE OR REPLACE FUNCTION public.process_affiliate_withdrawal(
+  affiliate_uuid UUID,
+  withdrawal_amount DECIMAL,
+  payment_method TEXT,
+  payment_details JSONB DEFAULT '{}'
+) RETURNS JSONB AS $$
+DECLARE
+  available_balance DECIMAL;
+  result JSONB;
+BEGIN
+  -- Get available balance
+  SELECT total_earnings INTO available_balance
+  FROM public.affiliate_links
+  WHERE id = affiliate_uuid;
+
+  -- Check minimum withdrawal amount ($10)
+  IF withdrawal_amount < 10 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'message', 'Minimum withdrawal amount is $10'
+    );
+  END IF;
+
+  -- Check if user has enough balance
+  IF available_balance < withdrawal_amount THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'message', 'Insufficient balance for withdrawal'
+    );
+  END IF;
+
+  -- Create withdrawal record
+  INSERT INTO public.affiliate_withdrawals (
+    affiliate_id, amount, payment_method, payment_details
+  ) VALUES (
+    affiliate_uuid, withdrawal_amount, payment_method, payment_details
+  );
+
+  -- Update affiliate stats (deduct from available balance)
+  UPDATE public.affiliate_links
+  SET total_earnings = total_earnings - withdrawal_amount,
+      updated_at = NOW()
+  WHERE id = affiliate_uuid;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Withdrawal request submitted successfully',
+    'amount', withdrawal_amount,
+    'method', payment_method
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to get withdrawal history
+CREATE OR REPLACE FUNCTION public.get_withdrawal_history(affiliate_uuid UUID)
+RETURNS TABLE (
+  id UUID,
+  amount DECIMAL,
+  payment_method TEXT,
+  status TEXT,
+  created_at TIMESTAMP WITH TIME ZONE,
+  processed_at TIMESTAMP WITH TIME ZONE
+) AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    aw.id,
+    aw.amount,
+    aw.payment_method,
+    aw.status,
+    aw.created_at,
+    aw.processed_at
+  FROM public.affiliate_withdrawals aw
+  WHERE aw.affiliate_id = affiliate_uuid
+  ORDER BY aw.created_at DESC;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to send withdrawal notification email (placeholder)
+CREATE OR REPLACE FUNCTION public.send_withdrawal_notification(
+  affiliate_email TEXT,
+  amount DECIMAL,
+  status TEXT,
+  payment_method TEXT
+) RETURNS BOOLEAN AS $$
+BEGIN
+  -- In production, integrate with email service (SendGrid, AWS SES, etc.)
+  -- For now, just return true as placeholder
+  RAISE NOTICE 'Withdrawal notification sent to %: $% % via %', affiliate_email, amount, status, payment_method;
+  RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to get system statistics for admin dashboard
+CREATE OR REPLACE FUNCTION public.get_system_stats()
+RETURNS JSONB AS $$
+DECLARE
+  stats JSONB;
+  total_users INTEGER;
+  paid_users INTEGER;
+  free_users INTEGER;
+  live_users INTEGER;
+  total_income DECIMAL := 0;
+  total_affiliates INTEGER;
+  total_affiliate_earnings DECIMAL;
+  active_affiliates INTEGER;
+  pending_withdrawals INTEGER;
+BEGIN
+  -- Get user statistics
+  SELECT COUNT(*) INTO total_users FROM public.users;
+  SELECT COUNT(*) INTO paid_users FROM public.user_credits WHERE amount < 50;
+  free_users := total_users - paid_users;
+  live_users := total_users; -- All users are considered live
+
+  -- Get affiliate statistics
+  SELECT COUNT(*) INTO total_affiliates FROM public.affiliate_dashboard;
+  SELECT COALESCE(SUM(total_earnings), 0) INTO total_affiliate_earnings FROM public.affiliate_links;
+  SELECT COUNT(*) INTO active_affiliates FROM public.affiliate_links WHERE total_sales > 0;
+  SELECT COUNT(*) INTO pending_withdrawals FROM public.affiliate_withdrawals WHERE status = 'pending';
+
+  stats := jsonb_build_object(
+    'total_users', total_users,
+    'paid_users', paid_users,
+    'free_users', free_users,
+    'live_users', live_users,
+    'total_income', total_income,
+    'total_affiliates', total_affiliates,
+    'total_affiliate_earnings', total_affiliate_earnings,
+    'active_affiliates', active_affiliates,
+    'pending_withdrawals', pending_withdrawals
+  );
+
+  RETURN stats;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to get fraud analytics (placeholder)
+CREATE OR REPLACE FUNCTION public.get_fraud_analytics()
+RETURNS JSONB AS $$
+BEGIN
+  -- In production, implement real fraud detection logic
+  -- Check for suspicious patterns, multiple accounts, etc.
+  RETURN jsonb_build_object(
+    'suspicious_activities', 0,
+    'blocked_accounts', 0,
+    'system_health', 100
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to log admin audit actions
+CREATE OR REPLACE FUNCTION public.log_admin_audit(
+  admin_id UUID,
+  admin_email TEXT,
+  action_type TEXT,
+  action_details JSONB DEFAULT '{}',
+  ip_address INET DEFAULT NULL,
+  user_agent TEXT DEFAULT NULL
+) RETURNS BOOLEAN AS $$
+BEGIN
+  INSERT INTO public.admin_audit_log (
+    admin_id, admin_email, action_type, action_details, ip_address, user_agent
+  ) VALUES (
+    admin_id, admin_email, action_type, action_details, ip_address, user_agent
+  );
+
+  RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to verify master password
+CREATE OR REPLACE FUNCTION public.verify_master_password(input_password TEXT)
+RETURNS BOOLEAN AS $$
+DECLARE
+  stored_password TEXT;
+BEGIN
+  -- Get stored master password
+  SELECT setting_value INTO stored_password
+  FROM public.admin_security
+  WHERE setting_key = 'master_password';
+
+  -- If no password set, allow any password (for initial setup)
+  IF stored_password IS NULL THEN
+    -- Set default master password
+    INSERT INTO public.admin_security (setting_key, setting_value, description)
+    VALUES ('master_password', '@Mohammad_Ashad00####', 'Master password for admin panel access')
+    ON CONFLICT (setting_key) DO NOTHING;
+
+    RETURN input_password = '@Mohammad_Ashad00####';
+  END IF;
+
+  RETURN input_password = stored_password;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to update master password
+CREATE OR REPLACE FUNCTION public.update_master_password(new_password TEXT)
+RETURNS BOOLEAN AS $$
+BEGIN
+  UPDATE public.admin_security
+  SET setting_value = new_password, updated_at = NOW()
+  WHERE setting_key = 'master_password';
+
+  -- If no record exists, insert one
+  IF NOT FOUND THEN
+    INSERT INTO public.admin_security (setting_key, setting_value, description)
+    VALUES ('master_password', new_password, 'Master password for admin panel access');
+  END IF;
+
+  RETURN TRUE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to check if user is admin (email-based)
+CREATE OR REPLACE FUNCTION public.is_admin_user(user_email TEXT)
+RETURNS BOOLEAN AS $$
+BEGIN
+  -- Only allow specific email as admin
+  RETURN user_email = 'selfashad@gmail.com';
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
@@ -1061,6 +1378,251 @@ BEGIN
   WHERE user_id = user_uuid;
 
   RETURN current_balance < 10;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to get affiliate statistics
+CREATE OR REPLACE FUNCTION public.get_affiliate_stats(user_uuid UUID)
+RETURNS JSONB AS $$
+DECLARE
+  result JSONB;
+  affiliate_data RECORD;
+BEGIN
+  -- Get affiliate link data
+  SELECT * INTO affiliate_data
+  FROM public.affiliate_links
+  WHERE user_id = user_uuid AND is_active = true;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'has_affiliate_link', false,
+      'affiliate_code', null,
+      'total_earnings', 0,
+      'total_referrals', 0,
+      'conversion_rate', 0
+    );
+  END IF;
+
+  -- Get commission stats
+  SELECT
+    COALESCE(SUM(amount), 0) as total_earnings,
+    COUNT(*) as total_commissions
+  INTO result
+  FROM public.affiliate_commissions
+  WHERE affiliate_id = affiliate_data.id;
+
+  -- Calculate conversion rate (simplified)
+  DECLARE
+    total_clicks INTEGER := affiliate_data.total_clicks;
+    total_sales INTEGER := affiliate_data.total_sales;
+    conversion_rate DECIMAL := 0;
+  BEGIN
+    IF total_clicks > 0 THEN
+      conversion_rate := (total_sales::DECIMAL / total_clicks::DECIMAL) * 100;
+    END IF;
+
+    RETURN jsonb_build_object(
+      'has_affiliate_link', true,
+      'affiliate_code', affiliate_data.affiliate_code,
+      'total_earnings', COALESCE(result->>'total_earnings', '0')::DECIMAL,
+      'total_referrals', COALESCE(result->>'total_commissions', '0')::INTEGER,
+      'conversion_rate', conversion_rate,
+      'commission_rate', affiliate_data.commission_rate,
+      'total_clicks', affiliate_data.total_clicks,
+      'total_sales', affiliate_data.total_sales,
+      'is_active', affiliate_data.is_active
+    );
+  END;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to track affiliate clicks (for analytics)
+CREATE OR REPLACE FUNCTION public.track_affiliate_click(affiliate_code_param TEXT)
+RETURNS BOOLEAN AS $$
+DECLARE
+  affiliate_uuid UUID;
+BEGIN
+  -- Find affiliate
+  SELECT id INTO affiliate_uuid
+  FROM public.affiliate_links
+  WHERE affiliate_code = affiliate_code_param AND is_active = true;
+
+  IF affiliate_uuid IS NOT NULL THEN
+    -- Update click count
+    UPDATE public.affiliate_links
+    SET total_clicks = total_clicks + 1,
+        updated_at = NOW()
+    WHERE id = affiliate_uuid;
+
+    RETURN TRUE;
+  END IF;
+
+  RETURN FALSE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to process manual commission (for admin use)
+CREATE OR REPLACE FUNCTION public.create_manual_commission(
+  affiliate_code_param TEXT,
+  amount DECIMAL,
+  description TEXT DEFAULT 'Manual commission'
+) RETURNS BOOLEAN AS $$
+DECLARE
+  affiliate_uuid UUID;
+BEGIN
+  -- Find affiliate
+  SELECT id INTO affiliate_uuid
+  FROM public.affiliate_links
+  WHERE affiliate_code = affiliate_code_param AND is_active = true;
+
+  IF affiliate_uuid IS NOT NULL THEN
+    -- Create commission
+    INSERT INTO public.affiliate_commissions (
+      affiliate_id, amount, description, status
+    ) VALUES (
+      affiliate_uuid, amount, description, 'paid'
+    );
+
+    -- Update affiliate stats
+    UPDATE public.affiliate_links
+    SET total_sales = total_sales + 1,
+        total_earnings = total_earnings + amount,
+        updated_at = NOW()
+    WHERE id = affiliate_uuid;
+
+    RETURN TRUE;
+  END IF;
+
+  RETURN FALSE;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to get top affiliates (leaderboard)
+CREATE OR REPLACE FUNCTION public.get_top_affiliates(limit_count INTEGER DEFAULT 10)
+RETURNS TABLE (
+  affiliate_code TEXT,
+  user_email TEXT,
+  total_earnings DECIMAL,
+  total_referrals INTEGER,
+  created_at TIMESTAMP WITH TIME ZONE
+) AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    al.affiliate_code,
+    u.email as user_email,
+    al.total_earnings,
+    al.total_sales as total_referrals,
+    al.created_at
+  FROM public.affiliate_links al
+  JOIN public.users u ON al.user_id = u.id
+  WHERE al.is_active = true
+  ORDER BY al.total_earnings DESC, al.total_sales DESC
+  LIMIT limit_count;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- =========================================
+-- AFFILIATE VIEWS (SAFE CREATION)
+-- =========================================
+
+-- Query to get all active affiliates (admin monitoring view)
+-- Note: This view aggregates data across affiliates - access should be restricted to admin users
+CREATE OR REPLACE VIEW public.affiliate_dashboard AS
+SELECT
+  al.affiliate_code,
+  u.email as user_email,
+  u.full_name,
+  al.commission_rate,
+  al.total_clicks,
+  al.total_sales,
+  al.total_earnings,
+  al.created_at as affiliate_since,
+  al.updated_at as last_activity,
+  CASE
+    WHEN al.total_clicks > 0 THEN ROUND((al.total_sales::DECIMAL / al.total_clicks::DECIMAL) * 100, 2)
+    ELSE 0
+  END as conversion_rate
+FROM public.affiliate_links al
+JOIN public.users u ON al.user_id = u.id
+WHERE al.is_active = true
+ORDER BY al.total_earnings DESC;
+
+-- Query to get pending commissions (admin view for payment processing)
+-- Note: This view shows commission data across affiliates - access should be restricted to admin users
+CREATE OR REPLACE VIEW public.pending_commissions AS
+SELECT
+  ac.id,
+  al.affiliate_code,
+  u.email as affiliate_email,
+  u.full_name as affiliate_name,
+  ac.amount,
+  ac.description,
+  ac.created_at as commission_date,
+  ac.status
+FROM public.affiliate_commissions ac
+JOIN public.affiliate_links al ON ac.affiliate_id = al.id
+JOIN public.users u ON al.user_id = u.id
+WHERE ac.status = 'pending'
+ORDER BY ac.created_at DESC;
+
+-- Query to get commission summary by month (analytics view)
+-- Note: This view aggregates data across all affiliates for business analytics
+CREATE OR REPLACE VIEW public.monthly_commission_summary AS
+SELECT
+  DATE_TRUNC('month', ac.created_at) as month,
+  COUNT(*) as total_commissions,
+  SUM(ac.amount) as total_amount,
+  AVG(ac.amount) as average_commission,
+  COUNT(DISTINCT al.user_id) as active_affiliates
+FROM public.affiliate_commissions ac
+JOIN public.affiliate_links al ON ac.affiliate_id = al.id
+WHERE ac.status = 'paid'
+GROUP BY DATE_TRUNC('month', ac.created_at)
+ORDER BY month DESC;
+
+-- =========================================
+-- AFFILIATE MAINTENANCE FUNCTIONS
+-- =========================================
+
+-- Function to clean up inactive affiliates (older than 1 year with no activity)
+CREATE OR REPLACE FUNCTION public.cleanup_inactive_affiliates()
+RETURNS INTEGER AS $$
+DECLARE
+  deleted_count INTEGER;
+BEGIN
+  -- Mark affiliates as inactive if no activity for 1 year
+  UPDATE public.affiliate_links
+  SET is_active = false,
+      updated_at = NOW()
+  WHERE is_active = true
+    AND updated_at < NOW() - INTERVAL '1 year'
+    AND total_sales = 0;
+
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN deleted_count;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to recalculate affiliate earnings (for data integrity)
+CREATE OR REPLACE FUNCTION public.recalculate_affiliate_earnings()
+RETURNS VOID AS $$
+BEGIN
+  -- Recalculate total earnings for each affiliate
+  UPDATE public.affiliate_links
+  SET total_earnings = (
+    SELECT COALESCE(SUM(amount), 0)
+    FROM public.affiliate_commissions
+    WHERE affiliate_id = affiliate_links.id
+      AND status = 'paid'
+  ),
+  total_sales = (
+    SELECT COUNT(*)
+    FROM public.affiliate_commissions
+    WHERE affiliate_id = affiliate_links.id
+  ),
+  updated_at = NOW()
+  WHERE is_active = true;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
@@ -1244,6 +1806,8 @@ CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 DECLARE
   email_domain TEXT;
+  user_full_name TEXT;
+  default_username TEXT;
 BEGIN
   -- Extract and validate email domain
   email_domain := LOWER(SPLIT_PART(NEW.email, '@', 2));
@@ -1253,11 +1817,28 @@ BEGIN
     RAISE EXCEPTION 'Disposable email addresses are not allowed. Please use a real email address.';
   END IF;
 
-  -- Insert user record
-  INSERT INTO public.users (id, email, full_name)
-  VALUES (NEW.id, NEW.email, NEW.raw_user_meta_data->>'full_name');
+  -- Safely extract full name from raw_user_meta_data
+  -- Handle different OAuth providers (Google, GitHub, etc.)
+  user_full_name := COALESCE(
+    NEW.raw_user_meta_data->>'full_name',
+    NEW.raw_user_meta_data->>'name',
+    NEW.raw_user_meta_data->>'display_name',
+    NEW.raw_user_meta_data->>'preferred_username',
+    NULL
+  );
 
-  -- Add credits
+  -- If no name found, use email prefix as default username
+  IF user_full_name IS NULL OR user_full_name = '' THEN
+    default_username := SPLIT_PART(NEW.email, '@', 1);
+    -- Capitalize first letter and replace underscores/dots with spaces
+    user_full_name := INITCAP(REPLACE(REPLACE(default_username, '.', ' '), '_', ' '));
+  END IF;
+
+  -- Insert user record with safe full_name
+  INSERT INTO public.users (id, email, full_name)
+  VALUES (NEW.id, NEW.email, user_full_name);
+
+  -- Add credits (50 for new social login users)
   INSERT INTO public.user_credits (user_id, amount)
   VALUES (NEW.id, 50);
 
@@ -1272,10 +1853,22 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 -- TRIGGERS
 -- =========================================
 
--- Trigger for new user signup
-CREATE TRIGGER on_auth_user_created
-  AFTER INSERT ON auth.users
-  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+-- Trigger for new user signup (safe for re-running)
+DO $$
+BEGIN
+  -- Drop trigger if it exists
+  IF EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'on_auth_user_created'
+  ) THEN
+    DROP TRIGGER on_auth_user_created ON auth.users;
+  END IF;
+
+  -- Create the trigger
+  CREATE TRIGGER on_auth_user_created
+    AFTER INSERT ON auth.users
+    FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+END $$;
 
 -- Triggers for updated_at
 CREATE TRIGGER update_users_updated_at
@@ -1338,6 +1931,10 @@ CREATE TRIGGER update_affiliate_commissions_updated_at
   BEFORE UPDATE ON public.affiliate_commissions
   FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
+CREATE TRIGGER update_affiliate_withdrawals_updated_at
+  BEFORE UPDATE ON public.affiliate_withdrawals
+  FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
+
 CREATE TRIGGER update_jvzoo_purchases_updated_at
   BEFORE UPDATE ON public.jvzoo_purchases
   FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
@@ -1362,6 +1959,8 @@ ALTER TABLE public.user_api_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.system_api_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.affiliate_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.affiliate_commissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.affiliate_withdrawals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.affiliate_clicks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jvzoo_purchases ENABLE ROW LEVEL SECURITY;
 
 -- Users policies
@@ -1509,6 +2108,21 @@ CREATE POLICY "Users can view own affiliate commissions" ON public.affiliate_com
     )
   );
 
+-- Affiliate withdrawals policies
+CREATE POLICY "Users can view own affiliate withdrawals" ON public.affiliate_withdrawals
+  FOR SELECT USING (
+    auth.uid() IN (
+      SELECT user_id FROM public.affiliate_links WHERE id = affiliate_id
+    )
+  );
+
+CREATE POLICY "Users can insert own affiliate withdrawals" ON public.affiliate_withdrawals
+  FOR INSERT WITH CHECK (
+    auth.uid() IN (
+      SELECT user_id FROM public.affiliate_links WHERE id = affiliate_id
+    )
+  );
+
 -- JVZoo purchases policies (admin only for security)
 CREATE POLICY "Admin can view JVZoo purchases" ON public.jvzoo_purchases
   FOR SELECT USING (auth.role() = 'authenticated');
@@ -1564,6 +2178,9 @@ CREATE INDEX IF NOT EXISTS idx_user_api_keys_user_provider ON public.user_api_ke
 -- Affiliate and business
 CREATE INDEX IF NOT EXISTS idx_affiliate_links_code ON public.affiliate_links(affiliate_code);
 CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_affiliate ON public.affiliate_commissions(affiliate_id);
+CREATE INDEX IF NOT EXISTS idx_affiliate_clicks_affiliate ON public.affiliate_clicks(affiliate_id);
+CREATE INDEX IF NOT EXISTS idx_affiliate_clicks_clicked_at ON public.affiliate_clicks(clicked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_affiliate ON public.affiliate_withdrawals(affiliate_id);
 CREATE INDEX IF NOT EXISTS idx_jvzoo_purchases_transaction ON public.jvzoo_purchases(transaction_id);
 CREATE INDEX IF NOT EXISTS idx_jvzoo_purchases_affiliate ON public.jvzoo_purchases(affiliate_id);
 
@@ -1705,7 +2322,7 @@ ALTER TABLE public.email_verifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.disposable_email_domains ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.email_settings ENABLE ROW LEVEL SECURITY;
 
--- Email verification policies
+-- Email verification policies (basic policies - login fix in separate file)
 CREATE POLICY "Users can view own email verification" ON public.email_verifications
   FOR SELECT USING (auth.uid() = user_id);
 
@@ -1722,6 +2339,124 @@ CREATE POLICY "Authenticated users can check disposable domains" ON public.dispo
 -- Email settings policies (admin only)
 CREATE POLICY "Admin can manage email settings" ON public.email_settings
   FOR ALL USING (auth.role() = 'authenticated');
+
+-- =========================================
+-- ADMIN MANAGEMENT FUNCTIONS
+-- =========================================
+
+-- Function to grant admin access to a user
+CREATE OR REPLACE FUNCTION public.grant_admin_access(user_email TEXT, admin_role TEXT DEFAULT 'admin')
+RETURNS JSONB AS $$
+DECLARE
+  user_uuid UUID;
+  result JSONB;
+BEGIN
+  -- Find user by email
+  SELECT id INTO user_uuid
+  FROM public.users
+  WHERE email = user_email;
+
+  IF user_uuid IS NULL THEN
+    result := jsonb_build_object(
+      'success', false,
+      'message', 'User not found with email: ' || user_email
+    );
+    RETURN result;
+  END IF;
+
+  -- Check if user is already an admin
+  IF EXISTS (
+    SELECT 1 FROM public.admin_users
+    WHERE user_id = user_uuid AND is_active = true
+  ) THEN
+    result := jsonb_build_object(
+      'success', false,
+      'message', 'User is already an admin'
+    );
+    RETURN result;
+  END IF;
+
+  -- Grant admin access
+  INSERT INTO public.admin_users (
+    user_id,
+    email,
+    role,
+    granted_by
+  ) VALUES (
+    user_uuid,
+    user_email,
+    admin_role,
+    auth.uid() -- Current user granting access
+  );
+
+  result := jsonb_build_object(
+    'success', true,
+    'message', 'Admin access granted successfully to: ' || user_email,
+    'user_id', user_uuid,
+    'role', admin_role
+  );
+
+  RETURN result;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to revoke admin access from a user
+CREATE OR REPLACE FUNCTION public.revoke_admin_access(user_email TEXT)
+RETURNS JSONB AS $$
+DECLARE
+  user_uuid UUID;
+  result JSONB;
+BEGIN
+  -- Find user by email
+  SELECT id INTO user_uuid
+  FROM public.users
+  WHERE email = user_email;
+
+  IF user_uuid IS NULL THEN
+    result := jsonb_build_object(
+      'success', false,
+      'message', 'User not found with email: ' || user_email
+    );
+    RETURN result;
+  END IF;
+
+  -- Check if user is an admin
+  IF NOT EXISTS (
+    SELECT 1 FROM public.admin_users
+    WHERE user_id = user_uuid AND is_active = true
+  ) THEN
+    result := jsonb_build_object(
+      'success', false,
+      'message', 'User is not an admin'
+    );
+    RETURN result;
+  END IF;
+
+  -- Revoke admin access
+  UPDATE public.admin_users
+  SET is_active = false
+  WHERE user_id = user_uuid;
+
+  result := jsonb_build_object(
+    'success', true,
+    'message', 'Admin access revoked successfully from: ' || user_email
+  );
+
+  RETURN result;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+-- Function to check if user is admin (updated to check admin_users table)
+CREATE OR REPLACE FUNCTION public.is_admin_user(user_email TEXT)
+RETURNS BOOLEAN AS $$
+BEGIN
+  -- Check if user is in admin_users table and active
+  RETURN EXISTS (
+    SELECT 1 FROM public.admin_users
+    WHERE email = user_email AND is_active = true
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
 
 -- =========================================
 -- END OF COMPLETE SCHEMA

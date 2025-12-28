@@ -1,5 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 
+console.log("DEBUG: Supabase URL is", import.meta.env.VITE_SUPABASE_URL ? "Present" : "MISSING");
+console.log("DEBUG: Supabase Key is", import.meta.env.VITE_SUPABASE_ANON_KEY ? "Present" : "MISSING");
+
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 

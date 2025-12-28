@@ -1,10 +1,25 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, ArrowRight, Eye, EyeOff, Github, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { useReferral } from '@/hooks/useReferral';
+
+interface DeviceFingerprint {
+  user_agent?: string;
+  screen_resolution?: string;
+  timezone?: string;
+  language?: string;
+  platform?: string;
+  cookie_enabled?: boolean;
+  javascript_enabled?: boolean;
+  do_not_track?: string;
+  plugins_count?: number;
+  canvas_fingerprint?: string;
+  webgl_fingerprint?: string;
+  fonts_list?: string[];
+}
 
 interface AuthFormProps {
   type: 'login' | 'signup';
@@ -24,10 +39,105 @@ const AuthForm = ({ type }: AuthFormProps) => {
     email: '',
     password: '',
   });
+  const [deviceFingerprint, setDeviceFingerprint] = useState<DeviceFingerprint | null>(null);
 
   const isLogin = type === 'login';
   const navigate = useNavigate();
   const { processReferral } = useReferral();
+
+  // Device fingerprinting
+  useEffect(() => {
+    if (!isLogin) {
+      collectDeviceFingerprint();
+    }
+  }, [isLogin]);
+
+  const collectDeviceFingerprint = async () => {
+    try {
+      const fingerprint = {
+        user_agent: navigator.userAgent,
+        screen_resolution: `${screen.width}x${screen.height}`,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        language: navigator.language,
+        platform: navigator.platform,
+        cookie_enabled: navigator.cookieEnabled,
+        javascript_enabled: true,
+        do_not_track: navigator.doNotTrack,
+        plugins_count: navigator.plugins?.length || 0,
+        canvas_fingerprint: await getCanvasFingerprint(),
+        webgl_fingerprint: await getWebGLFingerprint(),
+        fonts_list: await getFontsList()
+      };
+
+      setDeviceFingerprint(fingerprint);
+    } catch (error) {
+      console.error('Error collecting device fingerprint:', error);
+      // Continue without fingerprinting if it fails
+      setDeviceFingerprint({});
+    }
+  };
+
+  const getCanvasFingerprint = (): Promise<string> => {
+    return new Promise((resolve) => {
+      try {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve('');
+
+        ctx.textBaseline = 'top';
+        ctx.font = '14px Arial';
+        ctx.fillText('Canvas fingerprint test', 2, 2);
+        ctx.fillStyle = 'rgba(102, 204, 0, 0.7)';
+        ctx.fillRect(100, 5, 80, 20);
+
+        resolve(canvas.toDataURL());
+      } catch (error) {
+        resolve('');
+      }
+    });
+  };
+
+  const getWebGLFingerprint = (): Promise<string> => {
+    return new Promise((resolve) => {
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        if (!gl) return resolve('');
+
+        const webglContext = gl as WebGLRenderingContext;
+        const debugInfo = webglContext.getExtension('WEBGL_debug_renderer_info');
+        if (debugInfo) {
+          const vendor = webglContext.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL);
+          const renderer = webglContext.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL);
+          resolve(`${vendor}|${renderer}`);
+        } else {
+          resolve('');
+        }
+      } catch (error) {
+        resolve('');
+      }
+    });
+  };
+
+  const getFontsList = (): Promise<string[]> => {
+    return new Promise((resolve) => {
+      const fonts = [
+        'Arial', 'Helvetica', 'Times New Roman', 'Courier New',
+        'Verdana', 'Georgia', 'Palatino', 'Garamond', 'Bookman',
+        'Comic Sans MS', 'Trebuchet MS', 'Arial Black', 'Impact'
+      ];
+
+      const availableFonts: string[] = [];
+
+      fonts.forEach(font => {
+        if (document.fonts.check(`12px "${font}"`)) {
+          availableFonts.push(font);
+        }
+      });
+
+      resolve(availableFonts);
+    });
+  };
 
   // Email validation function
   const validateEmail = async (email: string) => {
@@ -81,11 +191,17 @@ const AuthForm = ({ type }: AuthFormProps) => {
         if (error) throw error;
 
         // Check if email is verified for login
-        const { data: verification } = await supabase
+        const { data: verification, error: verificationError } = await supabase
           .from('email_verifications')
           .select('verified_at')
           .eq('email', formData.email)
-          .single();
+          .maybeSingle();
+
+        if (verificationError) {
+          console.error('Verification check error:', verificationError);
+          toast.error('Unable to verify email status. Please try again.');
+          return;
+        }
 
         if (!verification?.verified_at) {
           toast.error('Please verify your email before signing in.');
@@ -98,6 +214,27 @@ const AuthForm = ({ type }: AuthFormProps) => {
         if (!emailValidation?.valid) {
           toast.error('Please enter a valid email address.');
           return;
+        }
+
+        // Check device limits before signup
+        if (deviceFingerprint) {
+          const clientIP = '127.0.0.1'; // In production, get from request headers
+          const { data: deviceCheck, error: deviceError } = await supabase.rpc('check_device_limits', {
+            client_ip: clientIP,
+            fingerprint_data: deviceFingerprint,
+            user_email: formData.email
+          });
+
+          if (deviceError) {
+            console.error('Device check error:', deviceError);
+            toast.error('Unable to verify device. Please try again.');
+            return;
+          }
+
+          if (!deviceCheck?.allowed) {
+            toast.error(deviceCheck?.message || 'Account creation not allowed on this device.');
+            return;
+          }
         }
 
         const { error } = await supabase.auth.signUp({

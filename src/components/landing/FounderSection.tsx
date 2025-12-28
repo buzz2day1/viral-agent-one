@@ -4,7 +4,7 @@ import OptimizedImage from '@/components/OptimizedImage';
 
 const FounderSection = () => {
   return (
-    <section id="underdog-pledge" className="section-padding relative overflow-hidden">
+    <section id="about" className="section-padding relative overflow-hidden">
       <div className="absolute inset-0 gradient-mesh opacity-40" />
 
       <div className="container-luxury relative z-10">
