@@ -92,8 +92,9 @@ const Settings = () => {
     try {
       await updateUserProfile(profileData);
       toast.success('Profile updated successfully!');
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to update profile');
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to update profile';
+      toast.error(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -102,11 +103,15 @@ const Settings = () => {
   const handleSaveAPIKey = async (provider: string, apiKey: string) => {
     setLoading(true);
     try {
-      await updateAPIKey({ provider: provider as any, apiKey });
+      await updateAPIKey({
+        provider: provider as 'openai' | 'elevenlabs' | 'pexels' | 'ayrshare',
+        apiKey
+      });
       toast.success(`${provider} API key updated!`);
       await loadAPIKeys(); // Refresh data
-    } catch (error: any) {
-      toast.error(error.message || `Failed to update ${provider} API key`);
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : `Failed to update ${provider} API key`;
+      toast.error(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -117,8 +122,9 @@ const Settings = () => {
       await updateNotificationPreference({ type, email, push });
       toast.success(`${type} notifications updated!`);
       await loadNotifications(); // Refresh data
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to update notifications');
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to update notifications';
+      toast.error(errorMessage);
     }
   };
 
@@ -131,8 +137,9 @@ const Settings = () => {
       await uploadAvatar(file);
       toast.success('Avatar uploaded successfully!');
       await loadProfileData(); // Refresh profile data
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to upload avatar');
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to upload avatar';
+      toast.error(errorMessage);
     } finally {
       setUploadingAvatar(false);
     }
