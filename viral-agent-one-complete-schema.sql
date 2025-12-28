@@ -1479,8 +1479,7 @@ CREATE POLICY "Users can view own credit transactions" ON public.credit_transact
 
 -- User API keys policies (ENCRYPTED - Don't expose keys in SELECT)
 CREATE POLICY "Users can view own API keys metadata" ON public.user_api_keys
-  FOR SELECT USING (auth.uid() = user_id)
-  WITH CHECK (false); -- Don't expose encrypted keys in SELECT
+  FOR SELECT USING (auth.uid() = user_id);
 
 CREATE POLICY "Users can insert own API keys" ON public.user_api_keys
   FOR INSERT WITH CHECK (auth.uid() = user_id);

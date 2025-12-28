@@ -84,8 +84,8 @@ const FounderSection = () => {
                   className="flex flex-wrap justify-center lg:justify-start gap-2 mb-8"
                 >
                   {[
-                    "Shopify Stores",
-                    "22 TikTok Pages",
+                    "25+ Shopify Stores",
+                    "17 TikTok Pages",
                     "Clickbank",
                     "Watch Business",
                     "Perfume Brand",
