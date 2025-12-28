@@ -2191,10 +2191,10 @@ CREATE INDEX IF NOT EXISTS idx_jvzoo_purchases_affiliate ON public.jvzoo_purchas
 
 DO $$
 DECLARE
-  openai_key TEXT := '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';
-  elevenlabs_key TEXT := '9d64ba8eada1f899cff22e6d213859891ba4285a2150123051af813e09ad5065';
-  pexels_key TEXT := '170eFBw9S6sconRuKe2f63JkdN2vDGR4OkbsNeaZlIieZEMfmnmwYCmK';
-  ayrshare_key TEXT := '7C703F6A-5E06403F-A1CCD126-19345073';
+  openai_key TEXT := 'your-openai-api-key-here';
+  elevenlabs_key TEXT := 'your-elevenlabs-api-key-here';
+  pexels_key TEXT := 'your-pexels-api-key-here';
+  ayrshare_key TEXT := 'your-ayrshare-api-key-here';
 BEGIN
   -- Store system API keys securely (for fallback when users don't provide their own)
   PERFORM public.secure_store_system_api_key('openai', openai_key, 1000);
