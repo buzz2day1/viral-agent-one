@@ -71,20 +71,17 @@ RETURNS TRIGGER AS $$
 DECLARE
   old_avatar_path TEXT;
 BEGIN
-  -- Get the old avatar path before update
-  SELECT avatar_url INTO old_avatar_path
-  FROM users
-  WHERE id = NEW.id;
-
-  -- If there was an old avatar and it's different from the new one
-  IF old_avatar_path IS NOT NULL AND old_avatar_path != NEW.avatar_url THEN
+  -- Only run if avatar_url column exists in both OLD and NEW
+  IF TG_OP = 'UPDATE' AND OLD.avatar_url IS NOT NULL AND OLD.avatar_url != NEW.avatar_url THEN
     -- Extract the file path from the public URL
     -- This assumes the URL format is like: https://[project].supabase.co/storage/v1/object/public/avatars/[user_id]/avatar-[timestamp].[ext]
-    old_avatar_path := substring(old_avatar_path from 'avatars/(.*)');
+    old_avatar_path := substring(OLD.avatar_url from 'avatars/(.*)');
 
-    -- Delete the old file
-    DELETE FROM storage.objects
-    WHERE bucket_id = 'avatars' AND name = old_avatar_path;
+    -- Delete the old file if path was extracted
+    IF old_avatar_path IS NOT NULL AND old_avatar_path != '' THEN
+      DELETE FROM storage.objects
+      WHERE bucket_id = 'avatars' AND name = old_avatar_path;
+    END IF;
   END IF;
 
   RETURN NEW;
