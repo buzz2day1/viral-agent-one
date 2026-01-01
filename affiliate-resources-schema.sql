@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS public.affiliate_resources (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
+
 -- Resource downloads tracking table
 CREATE TABLE IF NOT EXISTS public.affiliate_resource_downloads (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,

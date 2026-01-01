@@ -2189,20 +2189,35 @@ CREATE INDEX IF NOT EXISTS idx_jvzoo_purchases_affiliate ON public.jvzoo_purchas
 -- =========================================
 -- Run this section after updating the API keys with your real values
 
+-- =========================================
+-- INITIAL SYSTEM API KEYS SETUP
+-- =========================================
+-- IMPORTANT: Replace placeholder values with actual API keys in production
+-- For demo purposes, API keys are set to empty strings
+
 DO $$
 DECLARE
-  openai_key TEXT := 'your-openai-api-key-here';
-  elevenlabs_key TEXT := 'your-elevenlabs-api-key-here';
-  pexels_key TEXT := 'your-pexels-api-key-here';
-  ayrshare_key TEXT := 'your-ayrshare-api-key-here';
+  openai_key TEXT := '';
+  elevenlabs_key TEXT := '';
+  pexels_key TEXT := '';
+  ayrshare_key TEXT := '';
 BEGIN
   -- Store system API keys securely (for fallback when users don't provide their own)
-  PERFORM public.secure_store_system_api_key('openai', openai_key, 1000);
-  PERFORM public.secure_store_system_api_key('elevenlabs', elevenlabs_key, 500);
-  PERFORM public.secure_store_system_api_key('pexels', pexels_key, 2000);
-  PERFORM public.secure_store_system_api_key('ayrshare', ayrshare_key, 1000);
+  -- NOTE: In production, replace empty strings with actual API keys
+  IF openai_key != '' THEN
+    PERFORM public.secure_store_system_api_key('openai', openai_key, 1000);
+  END IF;
+  IF elevenlabs_key != '' THEN
+    PERFORM public.secure_store_system_api_key('elevenlabs', elevenlabs_key, 500);
+  END IF;
+  IF pexels_key != '' THEN
+    PERFORM public.secure_store_system_api_key('pexels', pexels_key, 2000);
+  END IF;
+  IF ayrshare_key != '' THEN
+    PERFORM public.secure_store_system_api_key('ayrshare', ayrshare_key, 1000);
+  END IF;
 
-  RAISE NOTICE 'System API keys stored securely in database';
+  RAISE NOTICE 'System API keys setup completed (add real keys in production)';
 END $$;
 
 -- =========================================
